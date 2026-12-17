@@ -1,4 +1,6 @@
 %% Upgrade 4: L-Band SAR 2D Point-Target Imaging Using data/chirp_phase_error.csv
+% NOTE: the 1 ms PLL error record is mapped onto the 0.85 us simulated pulse and reused as
+% pulse-to-pulse phase. This is an illustrative stress test, NOT a prediction of the PLL's effect.
 clear; clc; close all;
 
 [~, cur_dir] = fileparts(pwd);
@@ -92,7 +94,7 @@ ax2 = nexttile(tl);
 imagesc(ax2, r_axis, x_plat, db_stress, [-35 0]); colormap(ax2, 'turbo'); colorbar(ax2);
 xlim(ax2, [470 530]); ylim(ax2, [-25 25]);
 xlabel(ax2, 'Slant Range (m)'); ylabel(ax2, 'Azimuth (m)');
-title(ax2, 'With PLL Phase Noise (5x Stressed CSV)');
+title(ax2, 'Stress Test: CSV Phase Error x5 (illustrative)');
 
 ax3 = nexttile(tl);
 mid_az = round(N_az / 2);
@@ -102,7 +104,7 @@ plot(ax3, r_axis, db_stress(mid_az, :),'r:', 'LineWidth', 1.6);
 hold(ax3, 'off'); grid(ax3, 'on');
 xlim(ax3, [490 510]); ylim(ax3, [-35 2]);
 xlabel(ax3, 'Slant Range (m)'); ylabel(ax3, 'Amplitude (dB)');
-legend(ax3, {'Ideal', 'Nominal CSV', '5x Stressed'}, 'Location', 'northeast');
+legend(ax3, {'Ideal', 'CSV error (mapped to pulse)', '5x stressed (illustrative)'}, 'Location', 'northeast');
 title(ax3, 'Range Impulse Response Cut (Center Target)');
 
 ax4 = nexttile(tl);
@@ -113,7 +115,7 @@ plot(ax4, x_plat, db_stress(:, mid_rg),'r:', 'LineWidth', 1.6);
 hold(ax4, 'off'); grid(ax4, 'on');
 xlim(ax4, [-20 20]); ylim(ax4, [-35 2]);
 xlabel(ax4, 'Azimuth Cross-Range (m)'); ylabel(ax4, 'Amplitude (dB)');
-legend(ax4, {'Ideal', 'Nominal CSV', '5x Stressed'}, 'Location', 'northeast');
+legend(ax4, {'Ideal', 'CSV error (mapped to pulse)', '5x stressed (illustrative)'}, 'Location', 'northeast');
 title(ax4, 'Azimuth Cross-Range Cut (Sidelobe Impact)');
 
 exportgraphics(fig, fullfile(res_dir, 'upgrade4_sar_imaging.png'), 'Resolution', 150);

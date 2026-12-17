@@ -1,4 +1,6 @@
 %% Upgrade 5: Live Moving SAR Drone Scan & Progressive Aperture Focusing
+% NOTE: the 1 ms PLL error record is mapped onto the 0.85 us simulated pulse and reused as
+% pulse-to-pulse phase. This is an illustrative stress test, NOT a prediction of the PLL's effect.
 clear; clc; close all;
 
 [~, cur_dir] = fileparts(pwd);
@@ -26,7 +28,7 @@ targets = [485, -12; 500, 0; 515, 12];
 phi_fast = interp1(linspace(t_fast(1), t_fast(end), length(phi_csv)), phi_csv, t_fast, 'linear', 0);
 phi_slow = interp1(linspace(1, N_az, length(phi_csv)), phi_csv, 1:N_az, 'linear', 0);
 
-%% 2. Precompute Range-Compressed Pulses (Using Nominal CSV Phase Error)
+%% 2. Precompute Range-Compressed Pulses (CSV error mapped onto the pulse: illustrative)
 ref_chirp = exp(1j * pi * Kr * t_fast.^2);
 H_rg = conj(fft(ref_chirp));
 rc_all = zeros(N_az, N_rg);
@@ -90,7 +92,7 @@ for m = 4:2:N_az
     imagesc(ax3, r_axis, x_plat, img_db, [-30 0]); colormap(ax3, 'turbo');
     xlim(ax3, [470 530]); ylim(ax3, [-25 25]);
     xlabel(ax3, 'Slant Range (m)'); ylabel(ax3, 'Azimuth (m)');
-    title(ax3, sprintf('Focused SAR Image (Aperture = %.0f m)', x_plat(m) - x_plat(1)));
+    title(ax3, sprintf('Focused SAR Image (Aperture = %.0f m, illustrative CSV error)', x_plat(m) - x_plat(1)));
 
     drawnow; pause(0.2);
 end
