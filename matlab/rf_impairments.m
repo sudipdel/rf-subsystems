@@ -9,7 +9,7 @@ if strcmp(cur_dir, 'matlab'), base_dir = fileparts(pwd); end
 %% 1. Link & Hardware Parameters (from Steps 1, 3, and 4)
 link_rate_Mbps = 12.0;
 rolloff = 0.35; span = 10; sps = 4;
-f_MHz = 2400; P_tx_dBm = 20; G_tx_dBi = 3; G_rx_dBi = 8;
+f_MHz = 2400; G_tx_dBi = 3; G_rx_dBi = 8;
 NF_dB = 4.105;         % From Step 4 Friis cascade
 margin_dB = 2.0;       % Step 1 implementation margin
 Z0 = 50;
@@ -22,7 +22,14 @@ pa_model = @(x) (G_lin .* x ./ (1 + (G_lin .* abs(x) ./ V_sat).^(2*p_rapp)).^(1/
                 .* exp(1j * deg2rad(am_pm_deg) .* (G_lin .* abs(x) ./ V_sat).^2 ./ (1 + (G_lin .* abs(x) ./ V_sat).^2));
 P1dB_out_dBm = 21.43;
 OBO_dB = 5.0;
-V_pa_in_rms = sqrt(2 * Z0 * 10^(((P1dB_out_dBm - OBO_dB - G_dB) - 30)/10));
+P_tx_dBm = P1dB_out_dBm - OBO_dB;   % 16.43 dBm (matches Step 1 & Step 3)
+V_pa_in_rms = sqrt(2 * Z0 * 10^(((P_tx_dBm - G_dB) - 30)/10));
+
+% Load exact hand-calculated sensitivities from Step 1
+s1_file = fullfile(base_dir, 'data', 'step1_link_budget.mat');
+assert(isfile(s1_file), 'Run link_budget.m first to generate data/step1_link_budget.mat');
+s1 = load(s1_file, 'T');
+hand_sens_dBm = s1.T.Sensitivity_dBm.';   % [QPSK, 16-QAM] with 2 dB margin
 
 % Receiver Impairments
 amp_imb_dB = 0.3;      % 0.3 dB I/Q gain mismatch
@@ -34,7 +41,6 @@ iq_imbal = @(x) complex(gI * real(x), gQ * (imag(x)*cos(th) + real(x)*sin(th)));
 mods = {'QPSK', '16-QAM'};
 M_list = [4, 16];
 Prx_sweeps = {-91:1:-85, -87:1:-81}; % dBm sweeps around expected sensitivity
-hand_sens_dBm = [-87.62, -83.77];   % From Step 1 (with 2 dB margin)
 
 results = struct();
 fig = figure('Color', 'w');
@@ -67,14 +73,12 @@ for m = 1:2
 
     Prx_vec = Prx_sweeps{m};
     ber_vec = zeros(size(Prx_vec));
-    fprintf('--- Sweeping %s (BW = %.2f MHz, Rx Noise = %.2f dBm) ---\n', ...
-        mods{m}, bw_Hz/1e6, N_rx_dBm);
+    fprintf('--- Sweeping %s (P_tx = %.2f dBm, BW = %.2f MHz, Rx Noise = %.2f dBm) ---\n', ...
+        mods{m}, P_tx_dBm, bw_Hz/1e6, N_rx_dBm);
 
     for p_idx = 1:length(Prx_vec)
         Prx_dBm = Prx_vec(p_idx);
-        % SNR in occupied BW = Prx - N_rx; convert to discrete sample SNR
         snr_bw_dB = Prx_dBm - N_rx_dBm;
-        % Since signal occupies (1+rolloff)*Rs in fs_BB = sps*Rs:
         snr_samp_dB = snr_bw_dB + 10*log10((1 + rolloff) / sps);
 
         reset(txFilter); reset(rxFilter); reset(phaseNoise);
@@ -87,7 +91,6 @@ for m = 1:2
             else,      s = qammod(b, M, 'InputType', 'bit', 'UnitAveragePower', true); end
 
             x_tx = pa_model(txFilter(s) * sqrt(sps) * V_pa_in_rms) * pa_rot / pa_rms;
-            % Add channel + Rx noise (normalized to unit signal power)
             noise_pwr = 1 / 10^(snr_samp_dB / 10);
             x_ch = x_tx + sqrt(noise_pwr / 2) * (randn(size(x_tx)) + 1j*randn(size(x_tx)));
 
@@ -98,7 +101,6 @@ for m = 1:2
                             min(max(round(imag(x_imp)/lsb)*lsb, -fs_clip), fs_clip-lsb));
 
             y_sym = rxFilter(x_adc);
-            % Normalize symbol gain for QAM demodulation
             y_sym = y_sym / rms(y_sym(span+1:end));
             if M == 4, rx_b = pskdemod(y_sym, M, pi/4, 'OutputType', 'bit');
             else,      rx_b = qamdemod(y_sym, M, 'OutputType', 'bit', 'UnitAveragePower', true); end
@@ -120,6 +122,7 @@ for m = 1:2
     results(m).Mod = mods{m};
     results(m).DataRate_Mbps = link_rate_Mbps;
     results(m).BW_MHz = bw_Hz / 1e6;
+    results(m).P_tx_dBm = P_tx_dBm;
     results(m).HandSens_dBm = hand_sens_dBm(m);
     results(m).SimSens_dBm = sim_sens_margin;
     results(m).Diff_dB = abs(sim_sens_margin - hand_sens_dBm(m));
@@ -130,7 +133,7 @@ end
 
 yline(1e-5, 'k--', 'Target BER = 10^{-5}');
 grid on; xlabel('Received Power P_{rx} (dBm)'); ylabel('Bit Error Rate (BER)');
-title('Step 5: Full Impaired Receiver Sensitivity (QPSK vs. 16-QAM)');
+title(sprintf('Step 5: Full Impaired Receiver Sensitivity (P_{tx} = %.2f dBm, NF = %.3f dB)', P_tx_dBm, NF_dB));
 legend('QPSK', '16-QAM', 'Location', 'southwest');
 ylim([1e-6 1e-1]);
 saveas(fig, fullfile(base_dir, 'results', 'step5_sensitivity_comparison.png'));

@@ -50,6 +50,11 @@ for k = 1:length(bw_list)
     f_res_Hz = f_c - f_fit;
     rms_ramp_kHz = rms(f_res_Hz) / 1e3;
 
+    % Usable blanked window (t_c >= 50 us, own straight-line fit)
+    idx_ss = t_c >= 50e-6;
+    f_res_ss = f_c(idx_ss) - polyval(polyfit(t_c(idx_ss), f_c(idx_ss), 1), t_c(idx_ss));
+    rms_ss_kHz = rms(f_res_ss) / 1e3;
+
     % Closed-loop phase noise transfer functions
     Z_jw = (tau_z * s_jw + 1) ./ (C_tot * s_jw .* (tau_p * s_jw + 1));
     G_jw = (I_cp * K_vco / N_mid) .* (Z_jw ./ s_jw);
@@ -67,6 +72,7 @@ for k = 1:length(bw_list)
 
     res(k).LoopBW_kHz    = f_BW / 1e3;
     res(k).RampErr_kHz   = rms_ramp_kHz;
+    res(k).UsableErr_kHz = rms_ss_kHz;
     res(k).PN_1kHz_dBc   = pn_pts(1);
     res(k).PN_10kHz_dBc  = pn_pts(2);
     res(k).PN_100kHz_dBc = pn_pts(3);
@@ -113,5 +119,12 @@ save_system('pll_chirp');
 T_export = table(t_export, f_res_export, phi_ramp_rad, ...
     'VariableNames', {'time_s', 'freq_err_Hz', 'phase_err_rad'});
 writetable(T_export, fullfile(base_dir, 'data', 'chirp_phase_error.csv'));
+
+ss_exp = t_export >= 50e-6;
+f_ss_exp = f_res_export(ss_exp) - polyval(polyfit(t_export(ss_exp), f_res_export(ss_exp), 1), t_export(ss_exp));
+phi_ss_deg = rad2deg(rms(2 * pi * cumtrapz(t_export(ss_exp), f_ss_exp)));
+fprintf('Exported chirp_phase_error.csv | Full RMS phase = %.3f deg | Usable (t>=50us, refit) = %.3f deg\n', ...
+    rad2deg(rms(phi_ramp_rad)), phi_ss_deg);
+
 save(fullfile(base_dir, 'data', 'step8_phase_noise.mat'), 'T_step8', 't_export', 'f_res_export', 'phi_ramp_rad');
 fprintf('Exported chirp_phase_error.csv for Step 9 Python SAR integration.\n');

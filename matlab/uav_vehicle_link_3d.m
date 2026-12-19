@@ -1,4 +1,4 @@
-%% Upgrade 1: 2x2 Live 3D Drone & Army Truck Dashboard
+%% Upgrade 1: 2x2 Live 3D Drone & Army Truck Dashboard (Synced to Main v1)
 clear; clc; close all;
 [~, cur_dir] = fileparts(pwd);
 base_dir = pwd;
@@ -19,7 +19,11 @@ ax_d3 = subplot(2, 2, 1); ax_t3 = subplot(2, 2, 2);
 ax_d2 = subplot(2, 2, 3); ax_t2 = subplot(2, 2, 4);
 setup(scene);
 
-sens_qpsk = -87.42; sens_16qam = -82.77;
+% Step 1 / Step 5 baseline: P_tx = 16.43 dBm, G_tx = 3 dBi, G_rx = 8 dBi
+p_tx_plus_g = 16.43 + 3.0 + 8.0;  % 27.43 dBm
+sens_qpsk = -87.417; sens_16qam = -82.767;
+range_scale = 15;                 % 1 m visual scene unit = 15 m real-world slant range
+
 h_d = animatedline(ax_d2, 'Color', 'b', 'LineWidth', 2, 'Marker', 'o', 'MarkerSize', 4);
 yline(ax_d2, sens_16qam, 'r--', '16-QAM'); yline(ax_d2, sens_qpsk, 'k--', 'QPSK');
 grid(ax_d2, 'on'); xlim(ax_d2, [0 30]); ylim(ax_d2, [-95 -55]);
@@ -37,10 +41,10 @@ for step = 0:30
     move(truck, [x_t 25 2,   8 0 0, 0 0 0, 1 0 0 0, 0 0 0]);
     advance(scene);
 
-    r_d_km = max(norm([x_d, 0, 100]) * 15 / 1000, 0.05);
-    r_t_km = max(norm([x_t, 25,  2]) * 15 / 1000, 0.05);
-    prx_d = 31 - (20*log10(r_d_km) + 20*log10(2400) + 32.44) - 1.0;
-    prx_t = 31 - (20*log10(r_t_km) + 20*log10(2400) + 32.44) - 8.0;
+    r_d_km = max(norm([x_d, 0, 100]) * range_scale / 1000, 0.05);
+    r_t_km = max(norm([x_t, 25,  2]) * range_scale / 1000, 0.05);
+    prx_d = p_tx_plus_g - (20*log10(r_d_km) + 20*log10(2400) + 32.44) - 1.0;
+    prx_t = p_tx_plus_g - (20*log10(r_t_km) + 20*log10(2400) + 32.44) - 8.0;
 
     show3D(scene, 'Parent', ax_d3, 'FastUpdate', step > 0);
     view(ax_d3, -30, 20); xlim(ax_d3, [-250 280]); ylim(ax_d3, [-120 120]); zlim(ax_d3, [0 140]);

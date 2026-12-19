@@ -6,14 +6,17 @@ base_dir = pwd;
 if strcmp(cur_dir, 'matlab'), base_dir = fileparts(pwd); end
 data_dir = fullfile(base_dir, 'data');
 
-%% 1. Load Real Saved Outputs from data/
+%% 1. Load Real Saved Outputs from data/ (Synced to Main v1)
 chirp_tbl = readtable(fullfile(data_dir, 'chirp_phase_error.csv'));
 t_csv = chirp_tbl{:, 1};
 err_csv = chirp_tbl{:, 2};
 
-sens_16qam = -82.767; sens_qpsk = -87.417; rx_nf_db = 4.101; ant_gain_dbi = 10.08;
+% Step 1 / Step 5 baseline: P_tx = 16.43 dBm, G_tx = 3 dBi, G_rx = 8 dBi
+p_tx_plus_g = 16.43 + 3.0 + 8.0;  % 27.43 dBm
+sens_16qam = -82.767; sens_qpsk = -87.417; rx_nf_db = 4.101;
+ant_gain_dbi = 9.09;              % Upgrade 3 realised array gain
 
-%% 2. Real DSP Chain (RRC + 64-Tap FIR Harmonic Filter)
+%% 2. Real DSP Chain (RRC + 64-Tap Hamming FIR Harmonic Filter)
 sps = 8;
 rrc_filt = rcosdesign(0.35, 6, sps, 'sqrt');
 lpf_64 = designfilt('lowpassfir', 'FilterOrder', 64, 'CutoffFrequency', 0.22, 'Window', 'hamming');
@@ -36,7 +39,7 @@ theta = linspace(0, 2*pi, 40);
 h_wv = plot3(ax_3d, cos(theta), sin(theta), zeros(size(theta))+18, 'r:', 'LineWidth', 1.5);
 xlim(ax_3d, [0 9]); ylim(ax_3d, [-1 1]); zlim(ax_3d, [0 120]);
 xlabel(ax_3d, 'Distance (km)'); ylabel(ax_3d, 'Cross-Track (km)'); zlabel(ax_3d, 'Altitude (m)');
-legend(ax_3d, {'Tower', '10.08 dBi Patch', 'SAR Drone (100m)', 'Army Truck (2m)'}, 'Location', 'northeast');
+legend(ax_3d, {'Tower', '9.09 dBi Array', 'SAR Drone (100m)', 'Army Truck (2m)'}, 'Location', 'northeast');
 set(ax_3d, 'FontSize', 11);
 
 ax_iq  = nexttile(tl);
@@ -44,7 +47,6 @@ ax_chp = nexttile(tl);
 ax_spc = nexttile(tl);
 ax_bar = nexttile(tl);
 
-% Hide '...' toolbars on all axes
 for ax = [ax_3d, ax_iq, ax_chp, ax_spc, ax_bar]
     ax.Toolbar.Visible = 'off';
 end
@@ -52,17 +54,16 @@ end
 N_sym = 200; n_fft = 1024;
 f_norm = linspace(-0.5, 0.5, n_fft) * 48;
 
-%% 4. Slower, Clearer Live Loop (51 Frames, ~15-20s)
+%% 4. Live Loop (51 Frames, ~15-20s)
 for step = 0:50
     r_d_km = 0.5 + 0.17 * step; % 0.5 km -> 9.0 km
     r_t_km = 0.3 + 0.09 * step; % 0.3 km -> 4.8 km
 
-    prx_d = 31 - (20*log10(r_d_km) + 20*log10(2400) + 32.44) - 1.0;
-    prx_t = 31 - (20*log10(r_t_km) + 20*log10(2400) + 32.44) - 8.0;
+    prx_d = p_tx_plus_g - (20*log10(r_d_km) + 20*log10(2400) + 32.44) - 1.0;
+    prx_t = p_tx_plus_g - (20*log10(r_t_km) + 20*log10(2400) + 32.44) - 8.0;
     [rate_d, mode_d, M_d] = link_state(prx_d, sens_16qam, sens_qpsk);
     [rate_t, mode_t, ~]   = link_state(prx_t, sens_16qam, sens_qpsk);
 
-    % Update 3D handles
     set(h_d,  'XData', r_d_km);
     set(h_t,  'XData', r_t_km);
     set(h_ld, 'XData', [0 r_d_km]);
@@ -78,7 +79,7 @@ for step = 0:50
     tx_bb = conv(upsample(tx_sym, sps), rrc_filt, 'same');
     tx_bb = tx_bb / rms(tx_bb);
 
-    snr_db = max(prx_d - (-100.92 + (rx_nf_db - 4.101)), -2);
+    snr_db = max(prx_d - (-100.81 + (rx_nf_db - 4.105)), -2);
     noise = (randn(size(tx_bb)) + 1j*randn(size(tx_bb))) / sqrt(2) * 10^(-snr_db/20);
 
     prog = mod(step, 15) / 14;
@@ -108,7 +109,7 @@ for step = 0:50
     ylim(ax_chp, [1.20 1.50]); ylabel(ax_chp, 'Chirp (GHz)');
     yyaxis(ax_chp, 'right');
     plot(ax_chp, linspace(0, prog, idx_end), err_csv(1:idx_end), 'r-', 'LineWidth', 1.6);
-    ylabel(ax_chp, 'CSV Error'); grid(ax_chp, 'on'); set(ax_chp, 'FontSize', 11);
+    ylabel(ax_chp, 'Chirp Err (CSV)'); grid(ax_chp, 'on'); set(ax_chp, 'FontSize', 11);
     title(ax_chp, sprintf('Chirp %.2f GHz | 2nd Harm %.2f GHz', f_chp_ghz, f_hrm_ghz), 'FontSize', 12);
 
     % Panel 5: Live FFT Spectrum
@@ -118,7 +119,7 @@ for step = 0:50
     plot(ax_spc, f_norm, psd_flt, 'b-', 'LineWidth', 2.0); hold(ax_spc, 'off');
     grid(ax_spc, 'on'); xlim(ax_spc, [-24 24]); ylim(ax_spc, [-40 35]);
     xlabel(ax_spc, 'Offset from 2.48 GHz (MHz)'); set(ax_spc, 'FontSize', 11);
-    title(ax_spc, sprintf('Tower Rx (%.2f dBi): Red=Harmonic | Blue=FIR', ant_gain_dbi), 'FontSize', 12);
+    title(ax_spc, sprintf('Tower Rx (%.2f dBi): Red=Harm | Blue=64-tap LPF', ant_gain_dbi), 'FontSize', 12);
 
     % Panel 6: Signal & Data Rate Bars
     sig_d = min(max((prx_d + 90) / 25 * 100, 0), 100);

@@ -21,10 +21,10 @@ fprintf('Link data rate: %.2f Mbit/s (with %.0f%% overhead)\n\n', ...
 
 %% 2. RF & Channel Parameters
 params.f_MHz       = 2400;   % Carrier frequency (MHz)
-params.P_tx_dBm    = 20;     % Transmit power (dBm)
+params.P_tx_dBm    = 16.43;  % Match Step 3 PA: OP1dB (21.43) - OBO (5.0)
 params.G_tx_dBi    = 3;      % Drone antenna gain (dBi)
 params.G_rx_dBi    = 8;      % Ground antenna gain (dBi)
-params.NF_dB       = 4;      % Receiver noise figure (dB)
+params.NF_dB       = 4.105;  % Match Step 4 Friis cascade NF (dB)
 params.margin_dB   = 2;      % Implementation margin (dB)
 params.rolloff     = 0.35;   % RRC roll-off factor
 params.target_BER  = 1e-5;   % Target bit error rate
@@ -44,7 +44,10 @@ T = table([res_qpsk.sym_rate_Msym; res_16qam.sym_rate_Msym], ...
     'VariableNames', {'SymRate_Msym', 'BW_MHz', 'RxNoise_dBm', ...
     'Req_EbN0_dB', 'Req_SNR_dB', 'Sensitivity_dBm', 'MaxRange_km'});
 disp(T);
-
+[~, cur_dir] = fileparts(pwd);
+base_dir = pwd;
+if strcmp(cur_dir, 'matlab'), base_dir = fileparts(pwd); end
+save(fullfile(base_dir, 'data', 'step1_link_budget.mat'), 'T', 'params');
 %% Helper Function
 function out = compute_budget(Rb_Mbps, mod_type, M, p)
 k = log2(M);
