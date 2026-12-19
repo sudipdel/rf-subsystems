@@ -16,10 +16,8 @@ This `main` branch (`v1.0.0`) is the **clean, physically honest baseline**. See 
 
 ### 3. Array Return Loss & Isolation — S11 = -20.70 dB @ 2.440 GHz (`patch_antenna_24ghz.m`)
 [results/upgrade3_patch_s11.png]
-
 ### 4. 3D Drone & Army Truck Link Dashboard (`uav_vehicle_link_3d.m`)
 [results/upgrade1_3d_drone_truck.png]
-
 ### 1. Part A — 2.4 GHz Telemetry / Data Link (`12.00 Mbit/s` link, `9.60 Mbit/s` raw)
 - **Baseline Chain**: Rapp PA (`G = 20 dB`, `P_sat = 25 dBm`, `OP1dB = 21.43 dBm`, `5 dB OBO` → **`P_tx = 16.43 dBm`**), 4-stage Rx Friis **`NF = 4.105 dB`** (sim `4.101 dB`), 12-bit ADC (`73.65 dB` SNR), `G_tx = 3 dBi`, conservative `G_rx = 8 dBi`, `2 dB` margin.
 - **Link Budget (`link_budget.m`) vs. Impaired Sim (`rf_impairments.m`)**:
