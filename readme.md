@@ -19,6 +19,18 @@ This `main` branch (`v1.0.0`) is the **clean, physically honest baseline**. See 
 
 ### 4. 3D Drone & Army Truck Link Dashboard (`uav_vehicle_link_3d.m`)
 ![3D drone and truck link dashboard](results/upgrade1_3d_drone_truck.png)
+
+### 5. 2.4 GHz Coexistence Filter: Blackman-Harris PSD (`harmonic_filter_check.m`)
+![Harmonic filter PSD and BER recovery](results/upgrade2_harmonic_filter.png)
+
+### 6. L-Band 1 ms Chirp Ramp: 1.25 → 1.45 GHz (`step7_pll_ramp.m`)
+![1 ms PLL chirp ramp and residual error](results/step7_pll_ramp.png)
+
+### 7. PLL Loop-Bandwidth Trade-Off: 25 / 100 / 500 kHz (`step8_phase_noise.m`)
+![PLL phase noise vs ramp tracking error](results/step8_phase_noise_tradeoff.png)
+
+### 8. L-Band SAR Point-Target Cuts: Illustrative Stress Test (`sar_imaging_phase_error.m`)
+![SAR imaging stress test cuts](results/upgrade4_sar_imaging.png)
 ### 1. Part A — 2.4 GHz Telemetry / Data Link (`12.00 Mbit/s` link, `9.60 Mbit/s` raw)
 - **Baseline Chain**: Rapp PA (`G = 20 dB`, `P_sat = 25 dBm`, `OP1dB = 21.43 dBm`, `5 dB OBO` → **`P_tx = 16.43 dBm`**), 4-stage Rx Friis **`NF = 4.105 dB`** (sim `4.101 dB`), 12-bit ADC (`73.65 dB` SNR), `G_tx = 3 dBi`, conservative `G_rx = 8 dBi`, `2 dB` margin.
 - **Link Budget (`link_budget.m`) vs. Impaired Sim (`rf_impairments.m`)**:
