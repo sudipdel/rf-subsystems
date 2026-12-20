@@ -51,9 +51,9 @@ All **16 regression and data-contract checks** pass across Phases 1–4 and all 
   - **16-QAM** (`4.05 MHz`): Hand `-83.669 dBm` / Sim `-82.941 dBm` (`Diff = 0.728 dB`) → **`5.71 km` (OBO) / `7.75 km` (DPD)**.
 - **16-QAM Impairment Ablation** (`1.2M` bits, `BER = 1e-4`, CRN): Ideal `0.00 dB` → `+PA (5 dB OBO)` **`+0.09 dB`** → `+LO Phase Noise` **`+0.14 dB`** (`0.23` cum) → **`+I/Q Imbalance (0.3 dB / 1.5°)` `+0.32 dB`** (`0.55` cum, dominant) → `+12-bit ADC` **`~0.00 dB`**.
 
-
-
-
+<img src="results/step3_pa_compression.png" alt="PA Compression and PAE" width="100%">
+<img src="results/step3_dpd_spectrum.png" alt="DPD Spectrum Comparison" width="100%">
+<img src="results/step5_16qam_ablation.png" alt="16-QAM Impairment Ablation" width="100%">
 
 ---
 
@@ -72,7 +72,7 @@ All **16 regression and data-contract checks** pass across Phases 1–4 and all 
 - **Slow-time pulse jitter (`data/pulse_phase_jitter.csv`)**: `128` pulses synthesized at `PRF = 500 Hz` (`3.9–250.0 Hz` band) → **`RMS = 0.0097°`** vs. **`0.0096°`** PSD theory (~`1%` match).
 - **Chirp error contract (`data/chirp_phase_error.csv`)**: `2001` rows × `6` columns (`time_s`, `ideal_freq_Hz`, `actual_freq_Hz`, `freq_err_Hz`, `phase_err_rad`, `usable_flag`). Full RMS: `222.439°`; refit usable (`t ≥ 50 µs`): `0.0013°`.
 
-
+<img src="results/step8_phase_noise_tradeoff.png" alt="Step 8 V2 Phase Noise and Slow-Time Jitter" width="100%">
 
 ---
 
@@ -91,8 +91,8 @@ All **16 regression and data-contract checks** pass across Phases 1–4 and all 
   - Realistic banking turns (`26.6°` max, **`2.36 dB`** pointing loss) dip right into the `16-QAM` threshold.
   - Mode switches drop from **`4` (no hysteresis) → `2` (with `±1.5 dB` hysteresis)**, spending **`53.7%`** of the pass in `16-QAM`.
 
-
-
+<img src="results/upgrade2_harmonic_filter.png" alt="Coexistence and Pulse Gating" width="100%">
+<img src="results/upgrade1_3d_drone_truck.png" alt="Adaptive 3D Drone Mission Link" width="100%">
 
 ---
 
@@ -117,9 +117,9 @@ All **16 regression and data-contract checks** pass across Phases 1–4 and all 
 | **L-band (Design)** | **`1.350`** | **`0.222`** | **`0.85`** | **`3.24`** | **`109.0`** | **Best SWaP / motion balance** |
 | X-band | `9.650` | `0.031` | `0.12` | `23.16` | `126.1` | Needs gimbal / tight IMU |
 
-
-
-
+<img src="results/upgrade4_sar_imaging.png" alt="SAR Imaging and Blind PGA Autofocus" width="100%">
+<img src="results/sar_systems_budget.png" alt="SAR Systems Budget and Multi-Band Trade-Off" width="100%">
+<img src="results/sar_imaging_live_final.png" alt="Live Coupled SAR Dashboard V2 Pro" width="100%">
 
 ---
 
