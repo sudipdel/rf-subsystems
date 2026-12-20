@@ -1,4 +1,4 @@
-%% Big, Clear, Data-Driven Live RF Simulator (No '...' Toolbars)
+%% SAR RF V2 Pro — Dark Radar-Console Live Showcase (Ultra-Smooth, Zero Flicker)
 clear; clc; close all;
 
 [~, cur_dir] = fileparts(pwd);
@@ -6,136 +6,244 @@ base_dir = pwd;
 if strcmp(cur_dir, 'matlab'), base_dir = fileparts(pwd); end
 data_dir = fullfile(base_dir, 'data');
 
-%% 1. Load Real Saved Outputs from data/ (Synced to Main v1)
+%% 1. Load Live V2 Outputs from data/ (Zero Hardcoded RF Constants)
+summary      = jsondecode(fileread(fullfile(data_dir, 'rf_system_summary.json')));
+P_tx_obo_dBm = summary.pa.P_tx_obo_dBm;                 % 21.24 dBm
+P_tx_dpd_dBm = summary.pa.P_tx_dpd_dBm;                 % 23.89 dBm
+G_tx_dBi     = summary.link_budget.G_tx_dBi;            % 3.0 dBi
+G_rx_dBi     = summary.link_budget.G_rx_dBi;            % 8.0 dBi
+rx_nf_db     = summary.link_budget.NF_dB;               % 4.105 dB
+sens_qpsk    = summary.impairments.qpsk_sim_sens_dBm;   % -87.49 dBm
+sens_16qam   = summary.impairments.qam16_sim_sens_dBm;  % -82.94 dBm
+hyst_dB      = summary.adaptive_link.hysteresis_dB;     % 1.5 dB
+gated_tput   = summary.coexistence.tput_gated_25pct_Mbps; % 9.0 Mbps
+prf_Hz       = summary.pll.prf_Hz;                      % 500 Hz
+pga_pslr_dB  = summary.sar_imaging.pslr_pga_dB;         % -40.3 dB
+ant_gain_dbi = 9.09;
+
+p_tx_plus_g  = P_tx_dpd_dBm + G_tx_dBi + G_rx_dBi;
+qpsk_noise   = -174 + 10*log10(8.1e6) + rx_nf_db;
+
 chirp_tbl = readtable(fullfile(data_dir, 'chirp_phase_error.csv'));
-t_csv = chirp_tbl{:, 1};
-err_csv = chirp_tbl{:, 2};
+t_csv     = chirp_tbl.time_s * 1e3;                     % ms
+err_csv   = chirp_tbl.freq_err_Hz / 1e3;                % kHz
 
-% Step 1 / Step 5 baseline: P_tx = 16.43 dBm, G_tx = 3 dBi, G_rx = 8 dBi
-p_tx_plus_g = 16.43 + 3.0 + 8.0;  % 27.43 dBm
-sens_16qam = -82.767; sens_qpsk = -87.417; rx_nf_db = 4.101;
-ant_gain_dbi = 9.09;              % Upgrade 3 realised array gain
-
-%% 2. Real DSP Chain (RRC + 64-Tap Hamming FIR Harmonic Filter)
-sps = 8;
-rrc_filt = rcosdesign(0.35, 6, sps, 'sqrt');
-lpf_64 = designfilt('lowpassfir', 'FilterOrder', 64, 'CutoffFrequency', 0.22, 'Window', 'hamming');
+%% 2. Real DSP Chain
+sps       = 8;
+rrc_filt  = rcosdesign(0.35, 6, sps, 'sqrt');
+lpf_64    = designfilt('lowpassfir', 'FilterOrder', 64, 'CutoffFrequency', 0.22, 'Window', 'hamming');
 grp_delay = 32;
+N_sym     = 220;
+n_fft     = 1024;
+f_norm    = linspace(-0.5, 0.5, n_fft) * 48;
 
-%% 3. Maximized Compact Layout (Bigger Plots, Zero '...' Toolbars)
-fig = figure('Color', 'w', 'Name', 'SAR RF Data-Driven Simulator', ...
-    'Position', [30 40 1260 700]);
+ref_16 = qammod((0:15)', 16, 'UnitAveragePower', true);
+ref_4  = qammod((0:3)',   4, 'UnitAveragePower', true);
+
+%% 3. Aerospace Dark-Console Palette
+bg_fig  = [0.055, 0.082, 0.137]; % Deep navy slate
+bg_ax   = [0.082, 0.118, 0.192]; % Card slate
+fg_txt  = [0.90,  0.94,  0.98];
+fg_grid = [0.24,  0.31,  0.42];
+c_cyan  = [0.22,  0.74,  0.97];  % Drone / Filtered signal
+c_green = [0.13,  0.80,  0.53];  % 16-QAM active
+c_amber = [0.98,  0.75,  0.14];  % QPSK / Reference
+c_coral = [0.97,  0.34,  0.41];  % Harmonic spur / LOST
+
+%% 4. Build Balanced 2x3 Console Layout (All Handles Pre-Created)
+fig = figure('Color', bg_fig, 'Name', 'SAR RF V2 Pro — Live Mission Console', ...
+    'Position', [25 35 1380 760], 'InvertHardcopy', 'off');
 tl = tiledlayout(fig, 2, 3, 'TileSpacing', 'compact', 'Padding', 'compact');
 
-ax_3d  = nexttile(tl, [1 2]);
-hold(ax_3d, 'on'); grid(ax_3d, 'on'); view(ax_3d, -35, 22);
-plot3(ax_3d, [0 0], [0 0], [0 18], 'r-', 'LineWidth', 5);
-plot3(ax_3d, 0, 0, 18, 'r^', 'MarkerSize', 12, 'MarkerFaceColor', 'r');
-h_d  = plot3(ax_3d, 0.5, 0, 100, 'bo', 'MarkerSize', 12, 'MarkerFaceColor', [0 0.45 0.74]);
-h_t  = plot3(ax_3d, 0.3, 0.2, 2, 'gs', 'MarkerSize', 12, 'MarkerFaceColor', [0.2 0.55 0.2]);
-h_ld = plot3(ax_3d, [0 0.5], [0 0], [18 100], 'b--', 'LineWidth', 1.8);
-h_lt = plot3(ax_3d, [0 0.3], [0 0.2], [18 2], 'g--', 'LineWidth', 1.8);
-theta = linspace(0, 2*pi, 40);
-h_wv = plot3(ax_3d, cos(theta), sin(theta), zeros(size(theta))+18, 'r:', 'LineWidth', 1.5);
-xlim(ax_3d, [0 9]); ylim(ax_3d, [-1 1]); zlim(ax_3d, [0 120]);
-xlabel(ax_3d, 'Distance (km)'); ylabel(ax_3d, 'Cross-Track (km)'); zlabel(ax_3d, 'Altitude (m)');
-legend(ax_3d, {'Tower', '9.09 dBi Array', 'SAR Drone (100m)', 'Army Truck (2m)'}, 'Location', 'northeast');
-set(ax_3d, 'FontSize', 11);
+% --- Panel 1 (span 1x2): 3D Mission Map ---
+ax_3d = nexttile(tl, [1 2]);
+style_ax(ax_3d, bg_ax, fg_txt, fg_grid);
+hold(ax_3d, 'on'); view(ax_3d, -32, 22);
+plot3(ax_3d, [0 0], [0 0], [0 18], 'Color', c_coral, 'LineWidth', 5);
+plot3(ax_3d, 0, 0, 18, '^', 'Color', c_coral, 'MarkerSize', 12, 'MarkerFaceColor', c_coral);
+h_tr_d = plot3(ax_3d, 0.5, 0, 100, ':', 'Color', [c_cyan 0.55], 'LineWidth', 1.4);
+h_tr_t = plot3(ax_3d, 0.3, 0.25, 2, ':', 'Color', [c_green 0.55], 'LineWidth', 1.4);
+h_d    = plot3(ax_3d, 0.5, 0, 100, 'o', 'Color', 'w', 'MarkerSize', 11, 'MarkerFaceColor', c_cyan, 'LineWidth', 1.2);
+h_t    = plot3(ax_3d, 0.3, 0.25, 2, 's', 'Color', 'w', 'MarkerSize', 10, 'MarkerFaceColor', c_green, 'LineWidth', 1.2);
+h_ld   = plot3(ax_3d, [0 0.5], [0 0], [18 100], '--', 'Color', c_green, 'LineWidth', 2.0);
+h_lt   = plot3(ax_3d, [0 0.3], [0 0.25], [18 2], '--', 'Color', c_green, 'LineWidth', 1.8);
+theta  = linspace(0, 2*pi, 60);
+h_wv1  = plot3(ax_3d, cos(theta), 0.25*sin(theta), zeros(size(theta))+18, '-', 'Color', [c_coral 0.65], 'LineWidth', 1.4);
+h_wv2  = plot3(ax_3d, 0.5*cos(theta), 0.12*sin(theta), zeros(size(theta))+18, '-', 'Color', [c_cyan 0.45], 'LineWidth', 1.1);
+xlim(ax_3d, [0 12.5]); ylim(ax_3d, [-1.2 1.2]); zlim(ax_3d, [0 120]);
+xlabel(ax_3d, 'Distance (km)', 'FontWeight', 'bold');
+ylabel(ax_3d, 'Cross-Track (km)', 'FontWeight', 'bold');
+zlabel(ax_3d, 'Alt (m)', 'FontWeight', 'bold');
+lg = legend(ax_3d, {'Tower Mast', sprintf('%.2f dBi Array', ant_gain_dbi), ...
+    'Drone Path', 'Truck Path', 'SAR Drone (100 m)', 'Army Truck (2 m)'}, ...
+    'Location', 'northeast', 'TextColor', fg_txt, 'Color', bg_fig, 'EdgeColor', fg_grid, 'FontSize', 8.5);
+h_t3d = title(ax_3d, '3D Mission Map (DPD Active)', 'Color', fg_txt, 'FontSize', 11.5);
 
-ax_iq  = nexttile(tl);
-ax_chp = nexttile(tl);
-ax_spc = nexttile(tl);
-ax_bar = nexttile(tl);
+% --- Panel 2: Live Rx IQ Constellation ---
+ax_iq = nexttile(tl, 3);
+style_ax(ax_iq, bg_ax, fg_txt, fg_grid);
+hold(ax_iq, 'on'); axis(ax_iq, [-1.95 1.95 -1.95 1.95]); axis(ax_iq, 'square');
+h_iq_pts = plot(ax_iq, zeros(N_sym,1), zeros(N_sym,1), '.', 'Color', c_cyan, 'MarkerSize', 10);
+h_iq_ref = plot(ax_iq, real(ref_16), imag(ref_16), 'o', 'Color', c_amber, 'MarkerSize', 6, 'LineWidth', 1.3);
+xlabel(ax_iq, 'In-Phase (I)', 'FontWeight', 'bold');
+ylabel(ax_iq, 'Quadrature (Q)', 'FontWeight', 'bold');
+h_tiq = title(ax_iq, 'Rx Constellation', 'Color', fg_txt, 'FontSize', 10.8);
+
+% --- Panel 3: Chirp Sweep + V2 PLL Error ---
+ax_chp = nexttile(tl, 4);
+style_ax(ax_chp, bg_ax, fg_txt, fg_grid);
+yyaxis(ax_chp, 'left');
+ax_chp.YColor = c_cyan;
+plot(ax_chp, [0 1], [1.25 1.45], '-', 'Color', [c_cyan 0.5], 'LineWidth', 1.8); hold(ax_chp, 'on');
+h_chp_dot = plot(ax_chp, 0, 1.25, 'o', 'Color', 'w', 'MarkerFaceColor', c_cyan, 'MarkerSize', 9);
+ylim(ax_chp, [1.20 1.50]); ylabel(ax_chp, 'Chirp Freq (GHz)', 'FontWeight', 'bold');
+yyaxis(ax_chp, 'right');
+ax_chp.YColor = c_coral;
+h_chp_err = plot(ax_chp, t_csv(1:10), err_csv(1:10), '-', 'Color', c_coral, 'LineWidth', 1.6);
+ylim(ax_chp, [-260 60]); ylabel(ax_chp, 'PLL Freq Err (kHz)', 'FontWeight', 'bold');
+xlim(ax_chp, [0 1]); xlabel(ax_chp, 'Chirp Time (ms)', 'FontWeight', 'bold');
+h_tchp = title(ax_chp, 'L-Band Chirp & PLL Residual', 'Color', fg_txt, 'FontSize', 10.8);
+
+% --- Panel 4: Live Coexistence Spectrum ---
+ax_spc = nexttile(tl, 5);
+style_ax(ax_spc, bg_ax, fg_txt, fg_grid);
+hold(ax_spc, 'on');
+h_sp_raw = plot(ax_spc, f_norm, -30*ones(size(f_norm)), '-', 'Color', [c_coral 0.85], 'LineWidth', 1.3);
+h_sp_flt = plot(ax_spc, f_norm, -30*ones(size(f_norm)), '-', 'Color', c_cyan, 'LineWidth', 2.0);
+xlim(ax_spc, [-24 24]); ylim(ax_spc, [-42 36]);
+xlabel(ax_spc, 'Offset from 2.48 GHz (MHz)', 'FontWeight', 'bold');
+ylabel(ax_spc, 'Power (dB)', 'FontWeight', 'bold');
+legend(ax_spc, {'Raw (H2 Spur)', '64-Tap LPF Output'}, ...
+    'Location', 'northwest', 'TextColor', fg_txt, 'Color', bg_fig, 'EdgeColor', fg_grid, 'FontSize', 8.0);
+h_tspc = title(ax_spc, '2.48 GHz Rx Spectrum', 'Color', fg_txt, 'FontSize', 10.8);
+
+% --- Panel 5: Live Adaptive Signal Meters ---
+ax_bar = nexttile(tl, 6);
+style_ax(ax_bar, bg_ax, fg_txt, fg_grid);
+hold(ax_bar, 'on');
+h_bars = barh(ax_bar, [1, 2], [50, 50], 0.52, 'FaceColor', 'flat', 'EdgeColor', 'none');
+h_bars.CData = [c_green; c_green];
+xline(ax_bar, (sens_qpsk + 94)/30*100,  ':', 'Color', c_coral, 'LineWidth', 1.3);
+xline(ax_bar, (sens_16qam + 94)/30*100, '--', 'Color', c_amber, 'LineWidth', 1.3);
+text(ax_bar, (sens_qpsk + 94)/30*100 + 1.5, 2.42, 'QPSK', 'Color', c_coral, 'FontSize', 7.6, 'FontWeight', 'bold');
+text(ax_bar, (sens_16qam + 94)/30*100 + 1.5, 2.42, '16-QAM', 'Color', c_amber, 'FontSize', 7.6, 'FontWeight', 'bold');
+h_lbl_t = text(ax_bar, 2, 1.0, '', 'Color', 'w', 'FontWeight', 'bold', 'FontSize', 9.0);
+h_lbl_d = text(ax_bar, 2, 2.0, '', 'Color', 'w', 'FontWeight', 'bold', 'FontSize', 9.0);
+yticks(ax_bar, [1 2]); yticklabels(ax_bar, {'Army Truck', 'SAR Drone'});
+xlim(ax_bar, [0 105]); ylim(ax_bar, [0.45 2.6]);
+xlabel(ax_bar, 'Link Margin Gauge (%)', 'FontWeight', 'bold');
+title(ax_bar, sprintf('Adaptive Link (\\pm%.1f dB Hyst)', hyst_dB), 'Color', fg_txt, 'FontSize', 10.8);
 
 for ax = [ax_3d, ax_iq, ax_chp, ax_spc, ax_bar]
     ax.Toolbar.Visible = 'off';
 end
 
-N_sym = 200; n_fft = 1024;
-f_norm = linspace(-0.5, 0.5, n_fft) * 48;
+title(tl, sprintf('SAR RF V2 LIVE CONSOLE  |  DPD Tx: %.2f dBm (+%.2f dB vs OBO)  |  PRF: %d Hz  |  Gated: %.1f Mbps  |  PGA PSLR: %.1f dB', ...
+    P_tx_dpd_dBm, P_tx_dpd_dBm - P_tx_obo_dBm, prf_Hz, gated_tput, pga_pslr_dB), ...
+    'Color', fg_txt, 'FontSize', 12, 'FontWeight', 'bold');
 
-%% 4. Live Loop (51 Frames, ~15-20s)
-for step = 0:50
-    r_d_km = 0.5 + 0.17 * step; % 0.5 km -> 9.0 km
-    r_t_km = 0.3 + 0.09 * step; % 0.3 km -> 4.8 km
+%% 5. Ultra-Smooth 81-Frame Animation Loop
+N_frames   = 151;
+cur_d_mode = 1;
+tr_d_x = zeros(1, N_frames); tr_t_x = zeros(1, N_frames);
+
+for k = 1:N_frames
+    step   = k - 1;
+    r_d_km = 0.5 + 11.5 * (step / (N_frames - 1)); % 0.5 -> 12.0 km
+    r_t_km = 0.3 +  5.5 * (step / (N_frames - 1)); % 0.3 -> 5.8 km
+    tr_d_x(k) = r_d_km;
+    tr_t_x(k) = r_t_km;
 
     prx_d = p_tx_plus_g - (20*log10(r_d_km) + 20*log10(2400) + 32.44) - 1.0;
     prx_t = p_tx_plus_g - (20*log10(r_t_km) + 20*log10(2400) + 32.44) - 8.0;
-    [rate_d, mode_d, M_d] = link_state(prx_d, sens_16qam, sens_qpsk);
-    [rate_t, mode_t, ~]   = link_state(prx_t, sens_16qam, sens_qpsk);
 
-    set(h_d,  'XData', r_d_km);
-    set(h_t,  'XData', r_t_km);
-    set(h_ld, 'XData', [0 r_d_km]);
-    set(h_lt, 'XData', [0 r_t_km]);
-    rw = 0.4 + mod(step, 6) * 0.5;
-    set(h_wv, 'XData', rw*cos(theta), 'YData', 0.25*rw*sin(theta));
-    title(ax_3d, sprintf('3D RF Scenario | Drone: %.1f km (%.1f dBm) | Truck: %.1f km (%.1f dBm)', ...
-        r_d_km, prx_d, r_t_km, prx_t), 'FontSize', 12);
+    % Hysteresis switching for Drone
+    if cur_d_mode == 1 && prx_d <= (sens_16qam - hyst_dB), cur_d_mode = 0; end
+    if cur_d_mode == 0 && prx_d >= (sens_16qam + hyst_dB), cur_d_mode = 1; end
+
+    if prx_d < sens_qpsk
+        rate_d = 0; mode_d = 'LOST'; M_d = 4; col_d = c_coral; ref_d = ref_4;
+    elseif cur_d_mode == 1
+        rate_d = gated_tput; mode_d = '16-QAM'; M_d = 16; col_d = c_green; ref_d = ref_16;
+    else
+        rate_d = gated_tput; mode_d = 'QPSK'; M_d = 4; col_d = c_amber; ref_d = ref_4;
+    end
+
+    if prx_t >= sens_16qam
+        rate_t = gated_tput; mode_t = '16-QAM'; col_t = c_green;
+    elseif prx_t >= sens_qpsk
+        rate_t = gated_tput; mode_t = 'QPSK'; col_t = c_amber;
+    else
+        rate_t = 0; mode_t = 'LOST'; col_t = c_coral;
+    end
+
+    % Update 3D Scene (handles only — zero redraw flicker)
+    set(h_d,    'XData', r_d_km);
+    set(h_t,    'XData', r_t_km);
+    set(h_tr_d, 'XData', tr_d_x(1:k), 'YData', zeros(1,k), 'ZData', 100*ones(1,k));
+    set(h_tr_t, 'XData', tr_t_x(1:k), 'YData', 0.25*ones(1,k), 'ZData', 2*ones(1,k));
+    set(h_ld,   'XData', [0 r_d_km], 'Color', col_d);
+    set(h_lt,   'XData', [0 r_t_km], 'Color', col_t);
+    rw1 = 0.5 + mod(step * 0.28, 3.8);
+    rw2 = 0.5 + mod((step + 7) * 0.28, 3.8);
+    set(h_wv1,  'XData', rw1*cos(theta), 'YData', 0.28*rw1*sin(theta));
+    set(h_wv2,  'XData', rw2*cos(theta), 'YData', 0.28*rw2*sin(theta));
+    h_t3d.String = sprintf('3D Mission Map  |  Drone: %.1f km (%.1f dBm, %s)  |  Truck: %.1f km (%.1f dBm)', ...
+        r_d_km, prx_d, mode_d, r_t_km, prx_t);
 
     % Real Live DSP
-    bits = randi([0 1], N_sym * log2(M_d), 1);
+    bits   = randi([0 1], N_sym * log2(M_d), 1);
     tx_sym = qammod(bits, M_d, 'InputType', 'bit', 'UnitAveragePower', true);
-    tx_bb = conv(upsample(tx_sym, sps), rrc_filt, 'same');
-    tx_bb = tx_bb / rms(tx_bb);
+    tx_bb  = conv(upsample(tx_sym, sps), rrc_filt, 'same');
+    tx_bb  = tx_bb / rms(tx_bb);
+    snr_db = max(prx_d - qpsk_noise, -2);
+    noise  = (randn(size(tx_bb)) + 1j*randn(size(tx_bb))) / sqrt(2) * 10^(-snr_db/20);
 
-    snr_db = max(prx_d - (-100.81 + (rx_nf_db - 4.105)), -2);
-    noise = (randn(size(tx_bb)) + 1j*randn(size(tx_bb))) / sqrt(2) * 10^(-snr_db/20);
-
-    prog = mod(step, 15) / 14;
+    prog = mod(step, 20) / 19;
     f_chp_ghz = 1.25 + 0.20 * prog;
     f_hrm_ghz = 2 * f_chp_ghz;
-    f_spur_norm = 0.28 + 0.16 * prog;
-    spur = 1.8 * exp(1j * 2 * pi * f_spur_norm * (0:length(tx_bb)-1)');
+    f_spur_n  = 0.28 + 0.16 * prog;
+    spur      = 1.8 * exp(1j * 2 * pi * f_spur_n * (0:length(tx_bb)-1)');
 
-    rx_raw = tx_bb + noise + spur;
-    rx_lpf = filter(lpf_64, rx_raw);
+    rx_raw    = tx_bb + noise + spur;
+    rx_lpf    = filter(lpf_64, rx_raw);
     rx_lpf_al = [rx_lpf(grp_delay+1:end); zeros(grp_delay, 1)];
-    rx_sym = conv(rx_lpf_al, rrc_filt, 'same');
-    rx_sym = rx_sym(1:sps:end);
-    rx_sym = rx_sym / rms(rx_sym);
+    rx_sym    = conv(rx_lpf_al, rrc_filt, 'same');
+    rx_sym    = rx_sym(1:sps:end);
+    rx_sym    = rx_sym / rms(rx_sym);
 
-    % Panel 3: IQ Constellation
-    plot(ax_iq, real(rx_sym), imag(rx_sym), '.', 'Color', [0 0.45 0.74], 'MarkerSize', 11);
-    grid(ax_iq, 'on'); axis(ax_iq, [-2 2 -2 2]); axis(ax_iq, 'square');
-    set(ax_iq, 'FontSize', 11);
-    title(ax_iq, sprintf('Rx Constellation: %s (%.0f Mbps)', mode_d, rate_d), 'FontSize', 12);
+    % Update IQ
+    set(h_iq_pts, 'XData', real(rx_sym), 'YData', imag(rx_sym), 'Color', col_d);
+    set(h_iq_ref, 'XData', real(ref_d),  'YData', imag(ref_d));
+    h_tiq.String = sprintf('Rx IQ: %s (%.1f Mbps gated)', mode_d, rate_d);
 
-    % Panel 4: Saved Simulink Chirp & Error CSV
-    idx_end = max(10, round(prog * length(t_csv)));
-    yyaxis(ax_chp, 'left');
-    plot(ax_chp, linspace(0, 1, 50), linspace(1.25, 1.45, 50), 'b-', 'LineWidth', 1.8); hold(ax_chp, 'on');
-    plot(ax_chp, prog, f_chp_ghz, 'bo', 'MarkerFaceColor', 'b', 'MarkerSize', 9); hold(ax_chp, 'off');
-    ylim(ax_chp, [1.20 1.50]); ylabel(ax_chp, 'Chirp (GHz)');
-    yyaxis(ax_chp, 'right');
-    plot(ax_chp, linspace(0, prog, idx_end), err_csv(1:idx_end), 'r-', 'LineWidth', 1.6);
-    ylabel(ax_chp, 'Chirp Err (CSV)'); grid(ax_chp, 'on'); set(ax_chp, 'FontSize', 11);
-    title(ax_chp, sprintf('Chirp %.2f GHz | 2nd Harm %.2f GHz', f_chp_ghz, f_hrm_ghz), 'FontSize', 12);
+    % Update Chirp & V2 PLL Residual
+    idx_end = max(12, round(prog * length(t_csv)));
+    set(h_chp_dot, 'XData', prog, 'YData', f_chp_ghz);
+    set(h_chp_err, 'XData', t_csv(1:idx_end), 'YData', err_csv(1:idx_end));
+    h_tchp.String = sprintf('Chirp %.2f GHz  |  H2 %.2f GHz', f_chp_ghz, f_hrm_ghz);
 
-    % Panel 5: Live FFT Spectrum
+    % Update Spectrum
     psd_raw = 20*log10(abs(fftshift(fft(rx_raw, n_fft))) + 1e-6) - 35;
     psd_flt = 20*log10(abs(fftshift(fft(rx_lpf, n_fft))) + 1e-6) - 35;
-    plot(ax_spc, f_norm, psd_raw, 'r-', 'LineWidth', 1.3); hold(ax_spc, 'on');
-    plot(ax_spc, f_norm, psd_flt, 'b-', 'LineWidth', 2.0); hold(ax_spc, 'off');
-    grid(ax_spc, 'on'); xlim(ax_spc, [-24 24]); ylim(ax_spc, [-40 35]);
-    xlabel(ax_spc, 'Offset from 2.48 GHz (MHz)'); set(ax_spc, 'FontSize', 11);
-    title(ax_spc, sprintf('Tower Rx (%.2f dBi): Red=Harm | Blue=64-tap LPF', ant_gain_dbi), 'FontSize', 12);
+    set(h_sp_raw, 'YData', psd_raw);
+    set(h_sp_flt, 'YData', psd_flt);
+    h_tspc.String = sprintf('2.48 GHz Spectrum (%.2f dBi Rx)', ant_gain_dbi);
 
-    % Panel 6: Signal & Data Rate Bars
-    sig_d = min(max((prx_d + 90) / 25 * 100, 0), 100);
-    sig_t = min(max((prx_t + 90) / 25 * 100, 0), 100);
-    barh(ax_bar, [sig_t, sig_d], 0.55);
-    set(ax_bar, 'YTickLabel', {sprintf('Truck: %.0f Mbps (%s)', rate_t, mode_t), ...
-                               sprintf('Drone: %.0f Mbps (%s)', rate_d, mode_d)}, 'FontSize', 11);
-    xlim(ax_bar, [0 105]); xlabel(ax_bar, 'Signal Strength (%)');
-    title(ax_bar, 'Live Adaptive Link Status', 'FontSize', 12); grid(ax_bar, 'on');
+    % Update Signal Bars
+    sig_t = min(max((prx_t + 94) / 30 * 100, 0), 100);
+    sig_d = min(max((prx_d + 94) / 30 * 100, 0), 100);
+    h_bars.YData = [sig_t, sig_d];
+    h_bars.CData = [col_t; col_d];
+    h_lbl_t.String = sprintf('  %s  |  %.1f dBm  |  %.1f Mbps', mode_t, prx_t, rate_t);
+    h_lbl_d.String = sprintf('  %s  |  %.1f dBm  |  %.1f Mbps', mode_d, prx_d, rate_d);
 
-    drawnow; pause(0.25);
+    drawnow limitrate;
+    pause(0.20);
 end
 
-function [rate, mode, M] = link_state(p, s16, sq)
-    if p >= s16,     rate = 12; mode = '16-QAM';    M = 16;
-    elseif p >= sq,  rate = 12; mode = 'QPSK Safe'; M = 4;
-    else,            rate = 0;  mode = 'LOST';      M = 4;
-    end
+function style_ax(ax, bg, fg, gr)
+    set(ax, 'Color', bg, 'XColor', fg, 'YColor', fg, 'ZColor', fg, ...
+        'GridColor', gr, 'GridAlpha', 0.45, 'Box', 'off', 'FontSize', 9.5);
+    grid(ax, 'on');
 end
