@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "profile_id": "rf-subsystems-v2-native",
+  "generated_utc": "20261227T095107",
+  "provenance": "MATLAB/Simulink RF Subsystems V2 outputs; all assumed values remain explicitly labelled.",
+  "operating_assumptions": {
+    "telemetry_payload_activity_fraction": 0.4,
+    "sar_chirp_duty_fraction": 0.5,
+    "timing_note": "Telemetry payload activity and SAR RF chirp duty are separate scheduled quantities; do not equate them.",
+    "beat_model_note": "Range-centred complex dechirped beat sample rate for the compact RF Subsystems SAR scene. This is distinct from the 2 MS/s telemetry ADC and must be explicitly resampled/translated when imported into a different SAR receiver model.",
+    "sar_tx_note": "30 dBm is a 1 W peak design target carried forward as an assumption; it is not validated L-band PA performance. H2 suppression is also an assumption. Set dc_power_W only when an L-band PA power model is available."
+  },
+  "pll": {
+    "free_running_frequency_Hz": 1.2E+9,
+    "vco_gain_Hz_per_V": 1.0E+8,
+    "charge_pump_current_A": 0.001,
+    "loop_bandwidth_Hz": 100000,
+    "phase_margin_deg": 60,
+    "fractional_divider_midpoint": 13.5,
+    "lock_simulation_duration_s": 0.0002,
+    "loop_bandwidth_sweep_Hz": [
+      25000,
+      100000,
+      500000
+    ]
+  },
+  "sar_chirp": {
+    "start_frequency_Hz": 1.25E+9,
+    "stop_frequency_Hz": 1.45E+9,
+    "center_frequency_Hz": 1.35E+9,
+    "bandwidth_Hz": 2.0E+8,
+    "duration_s": 0.001,
+    "slope_Hz_per_s": 2.0E+11,
+    "phase_error_reference": "actual_frequency minus commanded linear ramp",
+    "phase_error_csv": "chirp_phase_error.csv",
+    "phase_error_sample_rate_Sps": 2.0E+6,
+    "beat_model": "range-centred complex dechirped beat representation; not raw RF/IF",
+    "beat_sample_rate_Hz": 200000,
+    "beat_sample_rate_note": "Range-centred complex dechirped beat sample rate for the compact RF Subsystems SAR scene. This is distinct from the 2 MS/s telemetry ADC and must be explicitly resampled/translated when imported into a different SAR receiver model."
+  },
+  "slow_time": {
+    "prf_Hz": 500,
+    "pri_s": 0.002,
+    "chirp_duty_fraction": 0.5,
+    "platform_speed_mps": 20,
+    "aperture_length_m": 80,
+    "pulse_spacing_m": 0.04,
+    "pulse_count": 2000,
+    "phase_jitter_csv": "pulse_phase_jitter.csv"
+  },
+  "telemetry": {
+    "carrier_Hz": 2.44E+9,
+    "band_lower_Hz": 2.4E+9,
+    "band_upper_Hz": 2.4835E+9,
+    "link_rate_Mbps": 12.000000000000002,
+    "payload_activity_fraction": 0.4,
+    "adc_sample_rate_Sps": 2.0E+6,
+    "adc_bits": 12,
+    "baseband_samples_per_symbol": 4,
+    "coexistence_samples_per_symbol": 16,
+    "receiver_noise_figure_dB": 4.1053795068757557
+  },
+  "sar_receiver": {
+    "NF_dB_assumed_cascade": 2.1602531764522208,
+    "stage_nf_dB_assumed": [
+      0.5,
+      1.5,
+      8
+    ],
+    "stage_gain_dB_assumed": [
+      -0.5,
+      20,
+      10
+    ],
+    "antenna_gain_dBi_assumed": 12,
+    "system_losses_dB_assumed": 5
+  },
+  "sar_transmitter": {
+    "peak_power_dBm_assumed": 30,
+    "peak_power_W_assumed": 1,
+    "average_power_W_assumed": 0.5,
+    "average_power_dBm_assumed": 26.989700043360187,
+    "duty_cycle_from_chirp_and_prf": 0.5,
+    "h2_suppression_dBc_assumed": -35,
+    "dc_power_W": [],
+    "power_source": "30 dBm is a 1 W peak design target carried forward as an assumption; it is not validated L-band PA performance. H2 suppression is also an assumption. Set dc_power_W only when an L-band PA power model is available."
+  },
+  "coexistence_ber": {
+    "clean": 0.00019251925192519253,
+    "synthetic_blocker_sample_rate_Hz": 9.6000000000000015E+7,
+    "physical_h2_sampled_in_synthetic_baseband": false,
+    "synthetic_blocker_unmitigated": 0.080440544054405441,
+    "if_filtered": 0.00019052286274352922,
+    "blanking_50pct": 0.00020066889632107025,
+    "blanking_25pct": 0.069292825266048741,
+    "note": "These BER values are from the synthetic sampled-baseband blocker stress test. Physical 2.50-2.90 GHz H2 blocker is reported separately and is not represented by this BER experiment."
+  },
+  "physical_second_harmonic": {
+    "frequency_start_Hz": 2.5E+9,
+    "frequency_stop_Hz": 2.9E+9,
+    "offset_from_telemetry_carrier_start_Hz": 6.0E+7,
+    "offset_from_telemetry_carrier_stop_Hz": 4.6E+8,
+    "offset_from_telemetry_band_upper_start_Hz": 1.65E+7,
+    "offset_from_telemetry_band_upper_stop_Hz": 4.165E+8,
+    "sar_tx_peak_power_dBm_assumed": 30,
+    "suppression_dBc_assumed": -35,
+    "rx_input_at_40dB_isolation_dBm": -45
+  },
+  "sar_imaging": {
+    "n_az_pulses": 2000,
+    "pll_slow_time_rms_deg": 0.0097,
+    "res_rg_unwin_m": 0.693,
+    "res_rg_hamm_m": 0.986,
+    "pslr_rg_unwin_dB": -5.83,
+    "pslr_rg_hamm_dB": -41.93,
+    "islr_rg_unwin_dB": -4.87,
+    "islr_rg_hamm_dB": -37.07,
+    "res_az_unwin_m": 1.242,
+    "res_az_hamm_m": 1.889,
+    "pslr_az_unwin_dB": -26.6,
+    "pslr_az_hamm_dB": -13.88,
+    "pslr_uncorr_dB": -3.6,
+    "pslr_imu_dB": -19.11,
+    "pslr_pga_dB": -27.08,
+    "res_az_uncorr_m": 1.806,
+    "res_az_pga_m": 1.111,
+    "pga_resid_rms_rad": 1.958,
+    "pga_phase_correlation": 0.883735625579841,
+    "irf_boundary_method_range_unwindowed": "first local minima on both sides; local +/-window metric",
+    "irf_boundary_method_range_hamming": "first local minima on both sides; local +/-window metric",
+    "irf_boundary_method_azimuth_unwindowed": "first local minima on both sides; local +/-window metric",
+    "irf_boundary_method_azimuth_hamming": "first minimum + 2.5x half-3dB-width fallback (estimated)",
+    "irf_boundary_method_azimuth_uncorrected": "first local minima on both sides; local +/-window metric",
+    "irf_boundary_method_azimuth_imu": "first local minima on both sides; local +/-window metric",
+    "irf_boundary_method_azimuth_pga": "first local minima on both sides; local +/-window metric",
+    "center_frequency_Hz": 1.35E+9,
+    "bandwidth_Hz": 2.0E+8,
+    "chirp_duration_s": 0.001,
+    "chirp_slope_Hz_per_s": 2.0E+11,
+    "prf_Hz": 500,
+    "beat_sample_rate_Hz": 200000,
+    "range_reference_m": 500,
+    "fast_time_phase_model": "epsilon(t - tau_rel) - epsilon(t), commanded-ramp reference",
+    "metric_definition_note": "PSLR and local-window ISLR use first local minima when present; if a first minimum is absent, a recorded 2.5x half-3dB-width estimated boundary is used. Check boundary-method fields; fallback values are not exact first-null IEEE metrics.",
+    "scene_model_note": "Synthetic point-target scene with assumed canopy attenuation, synthetic wind-gust phase, and assumed thermal noise; not measured flight or hardware data."
+  },
+  "files": {
+    "chirp_phase_error": "chirp_phase_error.csv",
+    "pulse_phase_jitter": "pulse_phase_jitter.csv"
+  }
+}

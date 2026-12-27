@@ -21,7 +21,7 @@ P_tx_obo_dBm = summary.pa.P_tx_obo_dBm;       % 21.24 dBm
 P_tx_dpd_dBm = summary.pa.P_tx_dpd_dBm;       % 23.89 dBm
 G_tx_dBi     = summary.link_budget.G_tx_dBi;  % 3.0 dBi
 G_rx_dBi     = summary.link_budget.G_rx_dBi;  % 8.0 dBi
-f_MHz        = summary.link_budget.f_MHz;     % 2400 MHz
+f_MHz        = summary.link_budget.f_MHz;     % configured telemetry carrier
 raw_link_Mbps = summary.link_budget.link_rate_Mbps; % 12.0 Mbps
 
 % Impaired sensitivities from Phase 1 Step 5 (fallback to hand calcs if absent)
@@ -33,7 +33,7 @@ else
     sens_16qam = summary.link_budget.qam16_sens_dBm;
 end
 
-% Phase 3 gated throughput (25% radar duty cycle)
+% Phase 3 gated throughput (25% synthetic stress blanking case)
 gated_tput_25 = raw_link_Mbps * 0.75;
 if isfield(summary, 'coexistence') && isfield(summary.coexistence, 'tput_gated_25pct_Mbps')
     gated_tput_25 = summary.coexistence.tput_gated_25pct_Mbps;

@@ -8,6 +8,8 @@ data_dir = fullfile(base_dir, 'data');
 
 %% 1. Load Live V2 Outputs from data/ (Zero Hardcoded RF Constants)
 summary      = jsondecode(fileread(fullfile(data_dir, 'rf_system_summary.json')));
+profile      = jsondecode(fileread(fullfile(data_dir, 'rf_operating_profile.json')));
+tlm_fc_GHz   = profile.telemetry.carrier_Hz/1e9;
 P_tx_obo_dBm = summary.pa.P_tx_obo_dBm;                 % 21.24 dBm
 P_tx_dpd_dBm = summary.pa.P_tx_dpd_dBm;                 % 23.89 dBm
 G_tx_dBi     = summary.link_budget.G_tx_dBi;            % 3.0 dBi
@@ -17,25 +19,33 @@ sens_qpsk    = summary.impairments.qpsk_sim_sens_dBm;   % -87.49 dBm
 sens_16qam   = summary.impairments.qam16_sim_sens_dBm;  % -82.94 dBm
 hyst_dB      = summary.adaptive_link.hysteresis_dB;     % 1.5 dB
 gated_tput   = summary.coexistence.tput_gated_25pct_Mbps; % 9.0 Mbps
-prf_Hz       = summary.pll.prf_Hz;                      % 500 Hz
+prf_Hz       = summary.pll.prf_Hz;                      % operating-profile PRF
 pga_pslr_dB  = summary.sar_imaging.pslr_pga_dB;         % -40.3 dB
 ant_gain_dbi = 9.09;
+chirp_f0_GHz = profile.sar.start_frequency_Hz/1e9;
+chirp_f1_GHz = profile.sar.stop_frequency_Hz/1e9;
 
 p_tx_plus_g  = P_tx_dpd_dBm + G_tx_dBi + G_rx_dBi;
-qpsk_noise   = -174 + 10*log10(8.1e6) + rx_nf_db;
+qpsk_symbol_rate_Hz = summary.link_budget.link_rate_Mbps*1e6/log2(4);
+qpsk_noise_bw_Hz = qpsk_symbol_rate_Hz*(1+profile.telemetry.rrc_rolloff);
+qpsk_noise   = -174 + 10*log10(qpsk_noise_bw_Hz) + rx_nf_db;
 
 chirp_tbl = readtable(fullfile(data_dir, 'chirp_phase_error.csv'));
 t_csv     = chirp_tbl.time_s * 1e3;                     % ms
 err_csv   = chirp_tbl.freq_err_Hz / 1e3;                % kHz
 
 %% 2. Real DSP Chain
-sps       = 8;
-rrc_filt  = rcosdesign(0.35, 6, sps, 'sqrt');
+sps       = profile.telemetry.coexistence_samples_per_symbol;
+rrc_filt  = rcosdesign(profile.telemetry.rrc_rolloff, 6, sps, 'sqrt');
 lpf_64    = designfilt('lowpassfir', 'FilterOrder', 64, 'CutoffFrequency', 0.22, 'Window', 'hamming');
 grp_delay = 32;
 N_sym     = 220;
 n_fft     = 1024;
-f_norm    = linspace(-0.5, 0.5, n_fft) * 48;
+% Match the configured QPSK complex-baseband sample rate used by the coexistence test.
+fs_bb_MHz = (summary.link_budget.link_rate_Mbps / log2(4)) * sps;
+f_norm    = (-n_fft/2:n_fft/2-1) * (fs_bb_MHz/n_fft);
+f_stress_start_MHz = profile.coexistence.synthetic_baseband_stress_offset_start_Hz/1e6;
+f_stress_stop_MHz = profile.coexistence.synthetic_baseband_stress_offset_stop_Hz/1e6;
 
 ref_16 = qammod((0:15)', 16, 'UnitAveragePower', true);
 ref_4  = qammod((0:3)',   4, 'UnitAveragePower', true);
@@ -94,14 +104,14 @@ ax_chp = nexttile(tl, 4);
 style_ax(ax_chp, bg_ax, fg_txt, fg_grid);
 yyaxis(ax_chp, 'left');
 ax_chp.YColor = c_cyan;
-plot(ax_chp, [0 1], [1.25 1.45], '-', 'Color', [c_cyan 0.5], 'LineWidth', 1.8); hold(ax_chp, 'on');
-h_chp_dot = plot(ax_chp, 0, 1.25, 'o', 'Color', 'w', 'MarkerFaceColor', c_cyan, 'MarkerSize', 9);
-ylim(ax_chp, [1.20 1.50]); ylabel(ax_chp, 'Chirp Freq (GHz)', 'FontWeight', 'bold');
+plot(ax_chp, [0 profile.sar.chirp_duration_s*1e3], [chirp_f0_GHz chirp_f1_GHz], '-', 'Color', [c_cyan 0.5], 'LineWidth', 1.8); hold(ax_chp, 'on');
+h_chp_dot = plot(ax_chp, 0, chirp_f0_GHz, 'o', 'Color', 'w', 'MarkerFaceColor', c_cyan, 'MarkerSize', 9);
+ylim(ax_chp, [chirp_f0_GHz-0.05 chirp_f1_GHz+0.05]); ylabel(ax_chp, 'Chirp Freq (GHz)', 'FontWeight', 'bold');
 yyaxis(ax_chp, 'right');
 ax_chp.YColor = c_coral;
 h_chp_err = plot(ax_chp, t_csv(1:10), err_csv(1:10), '-', 'Color', c_coral, 'LineWidth', 1.6);
 ylim(ax_chp, [-260 60]); ylabel(ax_chp, 'PLL Freq Err (kHz)', 'FontWeight', 'bold');
-xlim(ax_chp, [0 1]); xlabel(ax_chp, 'Chirp Time (ms)', 'FontWeight', 'bold');
+xlim(ax_chp, [0 profile.sar.chirp_duration_s*1e3]); xlabel(ax_chp, 'Chirp Time (ms)', 'FontWeight', 'bold');
 h_tchp = title(ax_chp, 'L-Band Chirp & PLL Residual', 'Color', fg_txt, 'FontSize', 10.8);
 
 % --- Panel 4: Live Coexistence Spectrum ---
@@ -110,12 +120,12 @@ style_ax(ax_spc, bg_ax, fg_txt, fg_grid);
 hold(ax_spc, 'on');
 h_sp_raw = plot(ax_spc, f_norm, -30*ones(size(f_norm)), '-', 'Color', [c_coral 0.85], 'LineWidth', 1.3);
 h_sp_flt = plot(ax_spc, f_norm, -30*ones(size(f_norm)), '-', 'Color', c_cyan, 'LineWidth', 2.0);
-xlim(ax_spc, [-24 24]); ylim(ax_spc, [-42 36]);
-xlabel(ax_spc, 'Offset from 2.48 GHz (MHz)', 'FontWeight', 'bold');
+xlim(ax_spc, [-fs_bb_MHz/2 fs_bb_MHz/2]); ylim(ax_spc, [-42 36]);
+xlabel(ax_spc, sprintf('Complex-baseband offset from %.3f GHz (MHz)', tlm_fc_GHz) , 'FontWeight', 'bold');
 ylabel(ax_spc, 'Power (dB)', 'FontWeight', 'bold');
-legend(ax_spc, {'Raw (H2 Spur)', '64-Tap LPF Output'}, ...
+legend(ax_spc, {'Raw (Synthetic Blocker)', '64-Tap LPF Output'}, ...
     'Location', 'northwest', 'TextColor', fg_txt, 'Color', bg_fig, 'EdgeColor', fg_grid, 'FontSize', 8.0);
-h_tspc = title(ax_spc, '2.48 GHz Rx Spectrum', 'Color', fg_txt, 'FontSize', 10.8);
+h_tspc = title(ax_spc, sprintf('%.3f GHz Rx Baseband Spectrum',tlm_fc_GHz), 'Color', fg_txt, 'FontSize', 10.8);
 
 % --- Panel 5: Live Adaptive Signal Meters ---
 ax_bar = nexttile(tl, 6);
@@ -154,8 +164,8 @@ for k = 1:N_frames
     tr_d_x(k) = r_d_km;
     tr_t_x(k) = r_t_km;
 
-    prx_d = p_tx_plus_g - (20*log10(r_d_km) + 20*log10(2400) + 32.44) - 1.0;
-    prx_t = p_tx_plus_g - (20*log10(r_t_km) + 20*log10(2400) + 32.44) - 8.0;
+    prx_d = p_tx_plus_g - (20*log10(r_d_km) + 20*log10(profile.telemetry.carrier_Hz/1e6) + 32.44) - 1.0;
+    prx_t = p_tx_plus_g - (20*log10(r_t_km) + 20*log10(profile.telemetry.carrier_Hz/1e6) + 32.44) - 8.0;
 
     % Hysteresis switching for Drone
     if cur_d_mode == 1 && prx_d <= (sens_16qam - hyst_dB), cur_d_mode = 0; end
@@ -200,10 +210,10 @@ for k = 1:N_frames
     noise  = (randn(size(tx_bb)) + 1j*randn(size(tx_bb))) / sqrt(2) * 10^(-snr_db/20);
 
     prog = mod(step, 20) / 19;
-    f_chp_ghz = 1.25 + 0.20 * prog;
+    f_chp_ghz = chirp_f0_GHz + (chirp_f1_GHz-chirp_f0_GHz) * prog;
     f_hrm_ghz = 2 * f_chp_ghz;
-    f_spur_n  = 0.28 + 0.16 * prog;
-    spur      = 1.8 * exp(1j * 2 * pi * f_spur_n * (0:length(tx_bb)-1)');
+    f_spur_MHz = f_stress_start_MHz + (f_stress_stop_MHz-f_stress_start_MHz)*prog;
+    spur      = 1.8 * exp(1j * 2 * pi * (f_spur_MHz/fs_bb_MHz) * (0:length(tx_bb)-1)');
 
     rx_raw    = tx_bb + noise + spur;
     rx_lpf    = filter(lpf_64, rx_raw);
@@ -219,7 +229,7 @@ for k = 1:N_frames
 
     % Update Chirp & V2 PLL Residual
     idx_end = max(12, round(prog * length(t_csv)));
-    set(h_chp_dot, 'XData', prog, 'YData', f_chp_ghz);
+    set(h_chp_dot, 'XData', prog*profile.sar.chirp_duration_s*1e3, 'YData', f_chp_ghz);
     set(h_chp_err, 'XData', t_csv(1:idx_end), 'YData', err_csv(1:idx_end));
     h_tchp.String = sprintf('Chirp %.2f GHz  |  H2 %.2f GHz', f_chp_ghz, f_hrm_ghz);
 
@@ -228,7 +238,7 @@ for k = 1:N_frames
     psd_flt = 20*log10(abs(fftshift(fft(rx_lpf, n_fft))) + 1e-6) - 35;
     set(h_sp_raw, 'YData', psd_raw);
     set(h_sp_flt, 'YData', psd_flt);
-    h_tspc.String = sprintf('2.48 GHz Spectrum (%.2f dBi Rx)', ant_gain_dbi);
+    h_tspc.String = sprintf('%.3f GHz Baseband (synthetic blocker; %.2f dBi Rx)', tlm_fc_GHz, ant_gain_dbi);
 
     % Update Signal Bars
     sig_t = min(max((prx_t + 94) / 30 * 100, 0), 100);

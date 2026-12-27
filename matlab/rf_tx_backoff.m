@@ -1,4 +1,4 @@
-%% Step 3 (V2): 1 W (30 dBm) 2.4 GHz SSPA, PAE/DC/Heat, ACPR, ILA DPD & BER Penalty
+%% Step 3 (V2): 1 W-class telemetry PA behavioural model, PAE/DC/Heat, ACPR and ILA DPD
 clear; clc; close all;
 rng(42);
 
@@ -7,10 +7,14 @@ base_dir = pwd;
 if strcmp(cur_dir, 'matlab'), base_dir = fileparts(pwd); end
 data_dir = fullfile(base_dir, 'data');
 res_dir  = fullfile(base_dir, 'results');
+profile = jsondecode(fileread(fullfile(data_dir, 'rf_operating_profile.json')));
+telemetry_fc_GHz = profile.telemetry.carrier_Hz / 1e9;
+Rb_Mbps = (profile.telemetry.adc_sample_rate_Sps/1e6) * profile.telemetry.adc_bits * ...
+    profile.telemetry.payload_activity_fraction * (1 + profile.telemetry.framing_overhead_fraction);
 if ~isfolder(data_dir), mkdir(data_dir); end
 if ~isfolder(res_dir),  mkdir(res_dir);  end
 
-%% 1. PA Parameters (1 W / 30 dBm Class-AB GaAs/GaN UAV SSPA, 50-ohm)
+%% 1. Profiled telemetry PA parameters (frequency-independent behavioural envelope model)
 Z0        = 50;
 G_dB      = 20;                     % Small-signal gain (dB)
 G_lin     = 10^(G_dB / 20);         % Linear voltage gain (10 V/V)
@@ -47,14 +51,19 @@ idx_p1db     = find(gain_comp_dB >= 1.0, 1, 'first');
 P1dB_in_dBm  = interp1(gain_comp_dB(idx_p1db-1:idx_p1db), Pin_dBm(idx_p1db-1:idx_p1db), 1.0);
 P1dB_out_dBm = P1dB_in_dBm + G_dB - 1.0;
 
-fprintf('--- V2 PA Characterization (2.4 GHz, 1 W Class) ---\n');
+fprintf('--- V2 Telemetry PA Characterization (nominal %.3f GHz, 1 W saturation class) ---\n', telemetry_fc_GHz);
 fprintf('Small-signal Gain : %.1f dB | Psat = %.1f dBm (%.2f W)\n', G_dB, P_sat_dBm, P_sat_W);
 fprintf('Input P1dB        : %.2f dBm\n', P1dB_in_dBm);
 fprintf('Output P1dB       : %.2f dBm (Peak PAE ~ %.1f%%)\n\n', P1dB_out_dBm, max(PAE_pct));
 
-%% 3. Modulated QPSK Signal (12 Mbit/s, 6 Msym/s, RRC alpha = 0.35)
-M = 4; k = 2; rolloff = 0.35; span = 10; sps = 4;
-Rs = 6e6; Fs = Rs * sps;            % 24 MS/s complex baseband
+%% 3. Profile-derived modulated telemetry QPSK signal
+M = 4; k = log2(M);
+rolloff = profile.telemetry.rrc_rolloff;
+span = profile.telemetry.rrc_span_symbols;
+sps = profile.telemetry.baseband_samples_per_symbol;
+Rs = (Rb_Mbps*1e6)/k; Fs = Rs*sps;
+fprintf('Telemetry data profile: %.3f Mbps, %.3f Msym/s, %d samples/symbol (%.1f MS/s).\n', ...
+    Rb_Mbps,Rs/1e6,sps,Fs/1e6);
 txFilter = comm.RaisedCosineTransmitFilter('RolloffFactor', rolloff, ...
     'FilterSpanInSymbols', span, 'OutputSamplesPerSymbol', sps);
 rxFilter = comm.RaisedCosineReceiveFilter('RolloffFactor', rolloff, ...

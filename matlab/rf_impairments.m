@@ -12,6 +12,7 @@ json_path = fullfile(data_dir, 'rf_system_summary.json');
 %% 1. Load Single Source of Truth (Steps 1, 3 & 4)
 assert(isfile(json_path), 'Run rf_tx_backoff.m and link_budget.m first.');
 summary = jsondecode(fileread(json_path));
+profile = jsondecode(fileread(fullfile(data_dir, 'rf_operating_profile.json')));
 
 P_sat_dBm    = summary.pa.P_sat_dBm;       % 30 dBm (1 W)
 G_dB         = summary.pa.G_dB;            % 20 dB
@@ -25,7 +26,10 @@ NF_dB     = summary.link_budget.NF_dB;     % 4.105 dB Friis cascade
 margin_dB = summary.link_budget.margin_dB; % 2.0 dB
 link_rate_Mbps = summary.link_budget.link_rate_Mbps;
 
-rolloff = 0.35; span = 10; sps = 4; Z0 = 50;
+rolloff = profile.telemetry.rrc_rolloff;
+span = profile.telemetry.rrc_span_symbols;
+sps = profile.telemetry.baseband_samples_per_symbol;
+Z0 = 50;
 
 % Step 3 (V2) 1 W Rapp PA Model
 G_lin = 10^(G_dB / 20);

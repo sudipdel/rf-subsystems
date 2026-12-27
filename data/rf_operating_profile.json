@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "profile_id": "rf-subsystems-v2-native",
+  "description": "Explicit operating assumptions shared by RF Subsystems V2 MATLAB scripts. Values marked assumed are design inputs, not measured hardware specifications. The native SAR timing profile is 500 Hz PRF / 1 ms chirp / 20 m/s / 80 m aperture.",
+  "telemetry": {
+    "carrier_Hz": 2440000000,
+    "adc_sample_rate_Sps": 2000000,
+    "adc_bits": 12,
+    "payload_activity_fraction": 0.4,
+    "framing_overhead_fraction": 0.25,
+    "tx_antenna_gain_dBi": 3,
+    "rx_antenna_gain_dBi": 8,
+    "receiver_noise_figure_dB": 4.105,
+    "target_BER": 1e-05,
+    "rrc_rolloff": 0.35,
+    "payload_activity_fraction_note": "Payload/acquisition scheduling fraction for the telemetry data-rate calculation; distinct from SAR RF chirp duty.",
+    "band_lower_Hz": 2400000000,
+    "band_upper_Hz": 2483500000,
+    "carrier_note": "The 2.440 GHz carrier is aligned to the current two-element patch antenna resonance. ISM band bounds are separate from the selected carrier.",
+    "rrc_span_symbols": 10,
+    "baseband_samples_per_symbol": 4,
+    "coexistence_samples_per_symbol": 16,
+    "samples_per_symbol_note": "The main PA/sensitivity baseband uses 4 samples/symbol for efficient behavioural link sweeps; the coexistence stress test and live spectrum dashboard use 16 samples/symbol to represent the +20 to +40 MHz sampled-baseband blocker."
+  },
+  "sar": {
+    "start_frequency_Hz": 1250000000,
+    "stop_frequency_Hz": 1450000000,
+    "center_frequency_Hz": 1350000000,
+    "bandwidth_Hz": 200000000,
+    "chirp_duration_s": 0.001,
+    "prf_Hz": 500,
+    "platform_speed_mps": 20,
+    "aperture_length_m": 80,
+    "range_reference_m": 500,
+    "beat_sample_rate_Hz": 200000,
+    "slow_time_window_start_s": 0,
+    "tx_antenna_gain_dBi_assumed": 12,
+    "system_losses_dB_assumed": 5,
+    "receiver_stages_nf_dB_assumed": [
+      0.5,
+      1.5,
+      8.0
+    ],
+    "receiver_stages_gain_dB_assumed": [
+      -0.5,
+      20.0,
+      10.0
+    ],
+    "transmitter": {
+      "peak_power_dBm_assumed": 30,
+      "second_harmonic_suppression_dBc_assumed": 35,
+      "dc_power_W": null,
+      "note": "30 dBm is a 1 W peak design target carried forward as an assumption; it is not validated L-band PA performance. H2 suppression is also an assumption. Set dc_power_W only when an L-band PA power model is available."
+    },
+    "reference_frequency_Hz": 100000000,
+    "ramp_start_delay_s": 0.0001,
+    "usable_after_s": 5e-05,
+    "slow_time_sample_count_convention": "round(PRF_Hz * aperture_length_m / platform_speed_mps); first-to-last sample span is (N-1)*platform_speed_mps/PRF_Hz.",
+    "phase_error_export_sample_rate_Sps": 2000000,
+    "beat_sample_rate_note": "Range-centred complex dechirped beat sample rate for the compact RF Subsystems SAR scene. This is distinct from the 2 MS/s telemetry ADC and must be explicitly resampled/translated when imported into a different SAR receiver model."
+  },
+  "coexistence": {
+    "synthetic_baseband_stress_offset_start_Hz": 20000000,
+    "synthetic_baseband_stress_offset_stop_Hz": 40000000,
+    "synthetic_stress_amplitude_dB_over_wanted": 15,
+    "tx_rx_isolation_sweep_dB": [
+      30,
+      50
+    ],
+    "receiver_lna_compression_limit_dBm_assumed": -10,
+    "note": "The 20-40 MHz sampled-baseband interferer is a synthetic in-band stress surrogate, not the physical 2.50-2.90 GHz SAR second harmonic. The physical H2 estimate is reported separately as an out-of-band blocker. At a 2.440 GHz telemetry carrier, physical H2 begins 60 MHz above carrier and 16.5 MHz above the 2.4835 GHz ISM upper edge.",
+    "tx_rx_isolation_note": "The isolation sweep is an assumed lumped total coupling loss from the SAR PA output to the telemetry receiver input (including antenna coupling, geometry and any preselection). It is not a measured antenna isolation figure."
+  },
+  "pll": {
+    "free_running_frequency_Hz": 1200000000,
+    "vco_gain_Hz_per_V": 100000000,
+    "charge_pump_current_A": 0.001,
+    "loop_bandwidth_Hz": 100000,
+    "phase_margin_deg": 60,
+    "fractional_divider_midpoint": 13.5,
+    "lock_simulation_duration_s": 0.0002,
+    "loop_bandwidth_sweep_Hz": [
+      25000,
+      100000,
+      500000
+    ]
+  }
+}

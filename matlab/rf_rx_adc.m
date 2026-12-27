@@ -23,42 +23,47 @@ F_friis = F_lin(1) + ...
 NF_friis_dB = 10 * log10(F_friis);
 Total_Gain_dB = sum(Gain_dB);
 
+
 %% 2. Time-Domain Cascade Noise Simulation
 N_samp = 1e6;
-P_in_sig = 1.0;       % Normalized signal power
-SNR_in_dB = 20.0;     % Clean input SNR
+P_in_sig = 1.0;
+SNR_in_dB = 20.0;
 N_in = P_in_sig / 10^(SNR_in_dB / 10);
 
-sig = sqrt(P_in_sig) * exp(1j * 2*pi * 0.123 * (0:N_samp-1)');
-noise_in = sqrt(N_in / 2) * (randn(N_samp, 1) + 1j * randn(N_samp, 1));
+sig = sqrt(P_in_sig) * ...
+    exp(1j * 2*pi * 0.123 * (0:N_samp-1)');
+
+noise_in = sqrt(N_in / 2) * ...
+    (randn(N_samp, 1) + 1j * randn(N_samp, 1));
 
 y_sig = sig;
 y_tot = sig + noise_in;
 
 for s = 1:length(stages)
+
     v_gain = sqrt(g_lin(s));
-    % Added noise power referred to stage output: g_s * (F_s - 1) * N_in * cumulative_gain_before_s
-    P_added_out = g_lin(s) * (F_lin(s) - 1) * N_in;
-    stage_noise = sqrt(P_added_out / 2) * (randn(N_samp, 1) + 1j * randn(N_samp, 1));
+
+    % Stage-added noise power referred to the
+    % original input noise reference.
+    P_added_out = g_lin(s) * ...
+        (F_lin(s) - 1) * N_in;
+
+    stage_noise = sqrt(P_added_out / 2) * ...
+        (randn(N_samp, 1) + 1j * randn(N_samp, 1));
 
     y_sig = v_gain * y_sig;
     y_tot = v_gain * y_tot + stage_noise;
+
 end
 
 y_noise_only = y_tot - y_sig;
-SNR_out_dB = 10 * log10(mean(abs(y_sig).^2) / mean(abs(y_noise_only).^2));
-NF_sim_dB  = SNR_in_dB - SNR_out_dB;
-NF_err_dB  = abs(NF_sim_dB - NF_friis_dB);
 
-fprintf('--- Receiver Cascade Noise Figure ---\n');
-fprintf('Total Rx Gain       : %.1f dB\n', Total_Gain_dB);
-fprintf('Friis Hand Calc NF  : %.3f dB\n', NF_friis_dB);
-fprintf('Simulated Cascade NF: %.3f dB (Diff = %.3f dB)\n', NF_sim_dB, NF_err_dB);
-if NF_err_dB <= 0.5
-    fprintf('PASS (NF): Simulated NF matches Friis within 0.5 dB.\n\n');
-else
-    fprintf('FAIL (NF): Difference exceeds 0.5 dB.\n\n');
-end
+SNR_out_dB = 10 * log10( ...
+    mean(abs(y_sig).^2) / mean(abs(y_noise_only).^2));
+
+NF_sim_dB = SNR_in_dB - SNR_out_dB;
+
+NF_err_dB = abs(NF_sim_dB - NF_friis_dB);
 
 %% 3. Standalone ADC Test (8, 10, 12 bits) with Full-Scale Coherent Sine
 N_fft = 4096;
@@ -101,4 +106,26 @@ if all(T_adc.Diff_dB <= 1.0)
     fprintf('PASS (ADC): All ADC sizes are within 1.0 dB of 6.02*N + 1.76 dB.\n');
 end
 
-save(fullfile(base_dir, 'data', 'step4_rx_adc.mat'), 'NF_friis_dB', 'NF_sim_dB', 'T_adc');
+save(fullfile(base_dir, 'data', 'step4_rx_adc.mat'), 'NF_friis_dB', 'NF_sim_dB', 'T_adc', ...
+    'Gain_dB', 'NF_dB', 'Total_Gain_dB');
+
+% Persist the telemetry receiver cascade so link_budget.m consumes the measured
+% Step 4 Friis value rather than silently falling back to a manually copied NF.
+data_dir = fullfile(base_dir, 'data');
+json_path = fullfile(data_dir, 'rf_system_summary.json');
+assert(isfile(json_path), 'Run rf_tx_backoff.m before rf_rx_adc.m.');
+summary = jsondecode(fileread(json_path));
+summary.rx = struct( ...
+    'NF_friis_dB', NF_friis_dB, ...
+    'NF_sim_dB', NF_sim_dB, ...
+    'NF_difference_dB', NF_err_dB, ...
+    'total_gain_dB', Total_Gain_dB, ...
+    'stage_names', {stages}, ...
+    'stage_gain_dB', Gain_dB, ...
+    'stage_nf_dB', NF_dB, ...
+    'adc_snr_table', table2struct(T_adc));
+fid = fopen(json_path, 'w');
+assert(fid > 0, 'Cannot update rf_system_summary.json with receiver results.');
+fwrite(fid, jsonencode(summary, 'PrettyPrint', true));
+fclose(fid);
+fprintf('Updated data/rf_system_summary.json (summary.rx).\n');

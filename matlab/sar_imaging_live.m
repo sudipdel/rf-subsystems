@@ -11,70 +11,73 @@ data_dir = fullfile(base_dir, 'data');
 res_dir  = fullfile(base_dir, 'results');
 if ~exist(res_dir, 'dir'), mkdir(res_dir); end
 
-%% 1. Load Coupled V2 Data Contracts (Phases 1-3)
-summary    = jsondecode(fileread(fullfile(data_dir, 'rf_system_summary.json')));
-P_tx_dpd   = summary.pa.P_tx_dpd_dBm;
-prf_Hz     = summary.pll.prf_Hz;
+%% 1. Load the shared RF-to-SAR timing and waveform contracts
+profile = jsondecode(fileread(fullfile(data_dir,'rf_operating_profile.json')));
+summary = jsondecode(fileread(fullfile(data_dir,'rf_system_summary.json')));
+P_tx_dpd = summary.pa.P_tx_dpd_dBm;             % telemetry PA value; not SAR TX power
+prf_Hz = profile.sar.prf_Hz;
 gated_tput = summary.coexistence.tput_gated_25pct_Mbps;
 
-chirp_tbl = readtable(fullfile(data_dir, 'chirp_phase_error.csv'));
-ss_mask   = (chirp_tbl.usable_flag == 1);
-t_ss      = chirp_tbl.time_s(ss_mask);
-f_err_ss  = chirp_tbl.freq_err_Hz(ss_mask);
-f_err_ss  = f_err_ss - polyval(polyfit(t_ss, f_err_ss, 1), t_ss);
-phi_ss    = 2 * pi * cumtrapz(t_ss, f_err_ss);
-phi_ss    = phi_ss - mean(phi_ss);
+chirp_tbl = readtable(fullfile(data_dir,'chirp_phase_error.csv'));
+pulse_tbl = readtable(fullfile(data_dir,'pulse_phase_jitter.csv'));
+need_chirp = {'time_s','phase_err_rad','freq_err_Hz'};
+assert(all(ismember(need_chirp,chirp_tbl.Properties.VariableNames)), ...
+    'chirp_phase_error.csv is not the commanded-ramp contract.');
+assert(height(pulse_tbl)==round(prf_Hz*profile.sar.aperture_length_m/profile.sar.platform_speed_mps), ...
+    'Pulse-jitter count does not match configured SAR profile.');
+t_err = chirp_tbl.time_s(:);
+phi_err = chirp_tbl.phase_err_rad(:);
+phi_slow_pll = pulse_tbl.phase_err_rad(:)-mean(pulse_tbl.phase_err_rad);
 
-pulse_tbl    = readtable(fullfile(data_dir, 'pulse_phase_jitter.csv'));
-phi_slow_pll = pulse_tbl.phase_err_rad - mean(pulse_tbl.phase_err_rad);
+%% 2. Match the primary SAR script: 1 ms chirp, range-centred dechirped beat samples
+c = 299792458;
+fc = profile.sar.center_frequency_Hz;
+B = profile.sar.bandwidth_Hz;
+T_p = profile.sar.chirp_duration_s;
+Kr = B/T_p;
+fs_beat = profile.sar.beat_sample_rate_Hz;
+N_rg = round(fs_beat*T_p);
+N_az = height(pulse_tbl);
+R_ref = profile.sar.range_reference_m;
+tau_ref = 2*R_ref/c;
+t_fast = (0:N_rg-1)/fs_beat;
+Nfft_rg = 2^nextpow2(2*N_rg);
+f_axis = (-Nfft_rg/2:Nfft_rg/2-1)*(fs_beat/Nfft_rg);
+r_axis = R_ref+f_axis*c/(2*Kr);
+v_plat = profile.sar.platform_speed_mps;
+x_plat = ((0:N_az-1)'-(N_az-1)/2)*(v_plat/prf_Hz);
+az_norm = x_plat/max(abs(x_plat));
+phi_ref = interp1(t_err,phi_err,t_fast,'linear','extrap');
 
-%% 2. L-Band SAR Parameters & 3-Target Scene
-c = 3e8; fc = 1.35e9; B = 200e6; fs = 300e6;
-N_rg = 256; N_az = height(pulse_tbl); T_p = N_rg / fs; Kr = B / T_p;
-t_fast  = linspace(-0.5, 0.5, N_rg) * T_p;
-R_ref   = 500; r_axis = R_ref + (t_fast * c / 2);
-x_plat  = linspace(-40, 40, N_az);
-az_norm = linspace(-1, 1, N_az)';
+targets = [485,-12,0.65; 500,0,1.00; 515,12,0.75];
+phi_motion = 2.6*(az_norm.^2-mean(az_norm.^2)) ...
+           +0.85*sin(2.5*pi*az_norm) ...
+           +0.35*sin(5.0*pi*az_norm+0.4);
+phi_motion = phi_motion-mean(phi_motion);
+phi_true_detrend = detrend(phi_motion+phi_slow_pll);
 
-targets = [485, -12, 0.65;
-           500,   0, 1.00;
-           515,  12, 0.75];
-
-phi_fast = interp1(linspace(t_fast(1), t_fast(end), length(phi_ss)), phi_ss, t_fast, 'linear', 0);
-phi_motion = 2.6 * (az_norm.^2 - mean(az_norm.^2)) ...
-           + 0.85 * sin(2.5 * pi * az_norm) ...
-           + 0.35 * sin(5.0 * pi * az_norm + 0.4);
-phi_motion = phi_motion - mean(phi_motion);
-phi_true_detrend = detrend(phi_motion + phi_slow_pll);
-
-%% 3. Precompute Hamming Range-Compressed Echoes
-ref_chirp = exp(1j * pi * Kr * t_fast.^2);
-Nfft_rg = 2^nextpow2(2 * N_rg - 1);
-Nfft_az = 2^nextpow2(2 * N_az - 1);
+Nfft_az = 2^nextpow2(2*N_az-1);
 w_rg = hamming(N_rg).';
 w_az = hamming(N_az);
-H_rg = conj(fft(ref_chirp .* w_rg, Nfft_rg));
-half_rg = floor(N_rg / 2);
-half_az = floor(N_az / 2);
-
-rc_all = zeros(N_az, N_rg);
-for m = 1:N_az
-    raw_m = zeros(1, N_rg);
-    for k = 1:size(targets, 1)
-        R_k  = sqrt(targets(k,1)^2 + (x_plat(m) - targets(k,2))^2);
-        tau  = 2 * (R_k - R_ref) / c;
-        t_sh = t_fast - tau;
-        win  = abs(t_sh) <= T_p * 0.45;
-        raw_m = raw_m + targets(k,3) * win .* exp(1j * pi * Kr * t_sh.^2) ...
-              .* exp(-1j * 4 * pi * fc * R_k / c) ...
-              .* exp(1j * (phi_fast + phi_slow_pll(m) + phi_motion(m)));
+half_az = floor(N_az/2);
+rc_all = complex(zeros(N_az,Nfft_rg));
+for m=1:N_az
+    beat_row = complex(zeros(1,N_rg));
+    for kt=1:size(targets,1)
+        Rk = sqrt(targets(kt,1)^2+(x_plat(m)-targets(kt,2))^2);
+        tau_k = 2*Rk/c;
+        tau_rel = tau_k-tau_ref;
+        fbeat = Kr*tau_rel;
+        phi_echo = interp1(t_err,phi_err,t_fast-tau_rel,'linear','extrap');
+        delta_phi = phi_echo-phi_ref;
+        phi_const = pi*Kr*(tau_k^2-tau_ref^2)-4*pi*fc*Rk/c;
+        beat_row = beat_row+targets(kt,3)*exp(1j*(2*pi*fbeat*t_fast+phi_const+delta_phi ...
+            +phi_slow_pll(m)+phi_motion(m)));
     end
-    raw_m = raw_m + (0.018/sqrt(2)) * (randn(1, N_rg) + 1j * randn(1, N_rg));
-    cc_rg = ifft(fft(raw_m, Nfft_rg) .* H_rg);
-    rc_all(m, :) = [cc_rg(end - half_rg + 1 : end), cc_rg(1 : N_rg - half_rg)];
+    beat_row = beat_row+(0.018/sqrt(2))*(randn(1,N_rg)+1j*randn(1,N_rg));
+    rc_all(m,:) = fftshift(fft(beat_row.*w_rg,Nfft_rg));
 end
-
-[~, r_idx_ctr] = min(abs(r_axis - 500));
+[~,r_idx_ctr] = min(abs(r_axis-R_ref));
 
 %% 4. Build 2x3 Live Dashboard Window
 c_red  = [0.80, 0.22, 0.18];
@@ -117,7 +120,7 @@ ax5 = nexttile(tl, 5); hold(ax5, 'on'); grid(ax5, 'on');
 h_ph_true = animatedline(ax5, 'Color', c_red, 'LineWidth', 1.7, 'DisplayName', 'True Wind + PLL');
 h_ph_est  = plot(ax5, NaN, NaN, '--', 'Color', c_teal, 'LineWidth', 1.9, 'DisplayName', 'Blind PGA Est.');
 xlim(ax5, [1 N_az]); ylim(ax5, [-2.8 3.2]);
-xlabel(ax5, 'Pulse Index (PRF = 500 Hz)', 'FontWeight', 'bold');
+xlabel(ax5, sprintf('Pulse Index (PRF = %.0f Hz)',prf_Hz), 'FontWeight', 'bold');
 ylabel(ax5, 'Phase Error (rad)', 'FontWeight', 'bold');
 title(ax5, '5. Slow-Time Phase Error & PGA Lock');
 legend(ax5, 'Location', 'northwest', 'Box', 'off', 'FontSize', 7.8);
@@ -133,16 +136,17 @@ title(ax6, '6. Live Azimuth Resolution');
 sgtitle(sprintf('Live Coupled SAR Dashboard (V2 Pro) | DPD Tx: %.2f dBm | PRF: %d Hz | Gated Tput: %.1f Mbps', ...
     P_tx_dpd, prf_Hz, gated_tput), 'FontSize', 12.5, 'FontWeight', 'bold');
 
-%% 5. Phase A: Animate Synthetic Aperture Growth (m = 10 -> 128)
+%% 5. Phase A: Animate Synthetic Aperture Growth (m = 10 -> N_az)
 m_prev = 0;
-for m = 10:6:N_az
+anim_step = max(6, round(N_az / 22));   % ~22 frames whatever the pulse count
+for m = unique([10:anim_step:N_az, N_az])
     ap_m = x_plat(m) - x_plat(1);
     set(h_drn, 'YData', x_plat(m));
     set(h_bm1, 'YData', [x_plat(m) -12]);
     set(h_bm2, 'YData', [x_plat(m)  12]);
     title(ax1, sprintf('1. Drone Pass | Az = %.1f m (%d/%d)', x_plat(m), m, N_az));
 
-    rc_view = zeros(N_az, N_rg);
+    rc_view = complex(zeros(N_az,Nfft_rg));
     rc_view(1:m, :) = rc_all(1:m, :);
     rc_db = 20*log10(abs(rc_view) / max(abs(rc_all(:))) + 1e-6);
     imagesc(ax2, r_axis, x_plat, rc_db, [-35 0]); axis(ax2, 'xy'); colormap(ax2, 'turbo');
@@ -150,7 +154,7 @@ for m = 10:6:N_az
     xlabel(ax2, 'Slant Range (m)'); ylabel(ax2, 'Drone Pos (m)');
     title(ax2, '2. Range-Compressed Echoes (Hamming)');
 
-    img_m  = az_compress_fast(rc_view, r_axis, x_plat, fc, c, w_az, Nfft_az, half_az);
+    img_m  = az_compress_fast(rc_view, r_axis, x_plat, fc, c, Kr, tau_ref, w_az, Nfft_az, half_az);
     img_db = 20*log10(abs(img_m) / max(abs(img_m(:))) + 1e-6);
     imagesc(ax3, r_axis, x_plat, img_db, [-32 0]); axis(ax3, 'xy'); colormap(ax3, 'turbo');
     hold(ax3, 'on');
@@ -190,7 +194,10 @@ rc_pga = rc_all;
 phi_total = zeros(N_az, 1);
 win_widths = [32, 22, 14, 10];
 [~, r_idx] = max(sum(abs(rc_all).^2, 1));
-az_ref_c = exp(-1j * 4 * pi * fc * sqrt(r_axis(r_idx)^2 + x_plat.^2).' / c);
+R_ref_pga = sqrt(r_axis(r_idx)^2 + x_plat.^2);
+tau_pga = 2*R_ref_pga/c;
+phi_pga_ref = -4*pi*fc*R_ref_pga/c + pi*Kr*(tau_pga.^2-tau_ref^2);
+az_ref_c = exp(1j*phi_pga_ref);
 
 for it = 1:4
     g = fftshift(fft(rc_pga(:, r_idx) .* conj(az_ref_c), N_az));
@@ -206,7 +213,7 @@ for it = 1:4
     rc_pga = rc_pga .* exp(-1j * phi_est);
     phi_total = phi_total + phi_est;
 
-    img_pga = az_compress_fast(rc_pga, r_axis, x_plat, fc, c, w_az, Nfft_az, half_az);
+    img_pga = az_compress_fast(rc_pga, r_axis, x_plat, fc, c, Kr, tau_ref, w_az, Nfft_az, half_az);
     img_db  = 20*log10(abs(img_pga) / max(abs(img_pga(:))) + 1e-6);
 
     az_cut_pga = img_pga(:, r_idx_ctr);
@@ -242,11 +249,14 @@ fprintf('Live 2x3 SAR dashboard complete! Final PGA PSLR=%.1f dB | Res=%.2f m | 
     pslr_p, res_p, rms_err);
 
 %% Local Helpers
-function img = az_compress_fast(rc, r_axis, x_plat, fc, c, w_az, Nfft_az, half_az)
+function img = az_compress_fast(rc, r_axis, x_plat, fc, c, Kr, tau_ref, w_az, Nfft_az, half_az)
     [N_az, N_rg] = size(rc);
-    img = zeros(N_az, N_rg);
+    img = complex(zeros(N_az, N_rg));
     for r = 1:N_rg
-        az_ref = exp(-1j * 4 * pi * fc * sqrt(r_axis(r)^2 + x_plat.^2).' / c) .* w_az;
+        R = sqrt(r_axis(r)^2 + x_plat.^2);
+        tau = 2*R/c;
+        phi_ref = -4*pi*fc*R/c + pi*Kr*(tau.^2-tau_ref^2);
+        az_ref = exp(1j*phi_ref) .* w_az;
         cc_az  = ifft(fft(rc(:, r), Nfft_az) .* conj(fft(az_ref, Nfft_az)));
         img(:, r) = [cc_az(end - half_az + 1 : end); cc_az(1 : N_az - half_az)];
     end
@@ -269,6 +279,6 @@ function [res_m, pslr_dB] = quick_irf_metrics(sig_1d, axis_m)
         if ydB(i) < -6 && y(i) <= y(i-1) && y(i) <= y(i+1), nr = i; break; end
     end
     main_m = false(size(y)); main_m(nl:nr) = true;
-    sl_m = (abs(ax_os - ax_os(ipk)) <= 12) & ~main_m;
+    sl_m = (abs(ax_os - ax_os(ipk)) <= 6) & ~main_m;
     if any(sl_m), pslr_dB = max(ydB(sl_m)); else, pslr_dB = NaN; end
 end

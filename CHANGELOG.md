@@ -1,38 +1,67 @@
 # Changelog
 
-All notable changes to **RF Subsystems for a SAR Survey Drone** (`sudipdel/rf-subsystems`) are documented in this file.
+All notable changes to **RF Subsystems for a SAR Survey Drone** are documented here.
 
-## [2.0.0] —(`version-2` branch)
+## [2.0.0] — V2 integration and validation update
 
-End-to-end scaling, cross-phase coupling via a single JSON source of truth (`data/rf_system_summary.json`), upgraded CSV data contracts, five novelty modules, and an automated 16-check verification suite (`matlab/verify_all.m`).
+This release consolidates the telemetry RF chain, L-band SAR timing and imaging models, coexistence experiments, canopy/obstacle scenes, and RF-to-SAR data hand-off around `data/rf_operating_profile.json`, `data/rf_system_summary.json`, and `data/rf_to_sar_profile.json`.
 
 ### Added
-- **Single Source of Truth (`data/rf_system_summary.json`)**: Stores verified live metrics across all four phases (`pa`, `link_budget`, `impairments`, `ablation_16qam`, `pll`, `coexistence`, `adaptive_link`, `sar_imaging`, `systems_budget`).
-- **Novelty 1 — ILA Memory-Polynomial DPD (`rf_tx_backoff.m`)**: Scales the Class-AB PA to `P_sat = 30.0 dBm (1.00 W)` with `IP1dB = 7.435 dBm`, `OP1dB = 26.435 dBm`, and peak PAE `36.6%` (`40%` drain efficiency). Compares `5 dB` OBO (no DPD) against `2 dB` OBO with ILA DPD (`K = [1, 3, 5, 7], M = 1`): recovers **`+2.65 dB` Tx power** (`21.24 → 23.89 dBm`, **`1.36×` free-space range**), improves ACPR from **`-42.6` to `-50.6 dBc`**, raises PAE from **`10.1%` to `15.6%`**, and reports DC power / heat dissipation (`1.309 W / 1.177 W` vs. `1.553 W / 1.311 W`).
-- **16-QAM Impairment Ablation (`rf_impairments.m`)**: High-error-count cumulative ablation (`1.2M` bits, `BER = 1e-4`, CRN) isolating hardware penalties step by step: Ideal `0.00 dB` → `+PA (5 dB OBO)` `+0.09 dB` → `+LO Phase Noise` `+0.14 dB` (`0.23` cum) → **`+I/Q Imbalance (0.3 dB / 1.5°)` `+0.32 dB` (`0.55` cum, dominant)** → `+12-bit ADC` `~0.00 dB`.
-- **Real Slow-Time Phase Jitter (`data/pulse_phase_jitter.csv`)**: Synthesizes `128` pulses at `PRF = 500 Hz` (`3.9–250.0 Hz` azimuth Nyquist band) directly from Step 8's `100 kHz` closed-loop phase-noise PSD (`0.0097°` RMS vs. `0.0096°` PSD theory), permanently replacing V1's `~1,170×` chirp-to-pulse compression.
-- **Fractional-N ΣΔ Spur & SAR KPI Preview (`step8_phase_noise.m`)**: Overlays an illustrative `-60 dBc @ 80 kHz` boundary spur scaled across `25 / 100 / 500 kHz` via `|T_ref(80 kHz)|`, and computes paired-echo floor (`-48.72 dBc` @ `100 kHz`) and usable-window QPE (`0.00243°` @ `100 kHz` vs. `413.41°` @ `25 kHz`).
-- **Novelty 3 — Pulse-Synced Coexistence Gating (`harmonic_filter_check.m`)**: Couples the `+20 → +40 MHz` swept 2nd-harmonic spur to Phase 2's actual chirp shape at `PRF = 500 Hz`, compares IF filtering (`110.5 dB` freqz / `113.5 dB` PSD, `1.88e-04` BER, `12.0 Mbps`) against `50%` (`2.24e-04` BER, `6.0 Mbps`) and `25%` (`1.92e-04` BER, `9.0 Mbps`) pulse gating, and sweeps Tx→Rx isolation (`30–50 dB`) for OBO vs. DPD (`-53.76` vs. `-51.11 dBm` @ `40 dB` iso, assuming illustrative `-35 dBc` H2).
-- **Novelty 4 — Hysteresis Adaptive Link & Bank-Angle Loss (`uav_vehicle_link_3d.m`)**: Live 3D mission pass crossing the `16-QAM ↔ QPSK` threshold with realistic banking turns (`26.6°` max, `2.36 dB` pointing loss). `±1.5 dB` hysteresis cuts mode switches in half (`4 → 2`, `53.7%` in `16-QAM`).
-- **Novelty 2 — Blind PGA vs. IMU MoComp (`sar_imaging_phase_error.m`)**: Loads real `pulse_phase_jitter.csv`, measures IEEE SAR KPIs with monotonic `'pchip'` magnitude interpolation (Range Hamming `PSLR = -41.6 dB`, `1.25 m`; Azimuth Unwin `PSLR = -15.6 dB`, Hamm `-50.6 dB`), and compares 3-way wind-gust autofocus: Uncorrected (`-4.4 dB`) → IMU-only MoComp (`-16.1 dB`) → **Blind PGA (`-40.3 dB`, `0.102 rad` / `5.9°` RMS residual)**.
-- **Novelty 5 — SAR Systems Budget (`sar_systems_budget.m`)**: L-band stripmap `NESZ` (OBO vs. DPD: `-41.5` vs. `-44.2 dB` @ `1 km`, `-20.5` vs. `-23.2 dB` @ `5 km`, `+2.65 dB` DPD gain), blind-range sanity check (`150 km` for `1 ms` pulsed vs. `1.5 km` for `10 µs` pulsed), battery endurance (`39.47` no RF / `36.65` OBO / `36.61 min` DPD), and analytical P-band vs. L-band vs. X-band trade table (`2.63 / 0.85 / 0.12 m` aperture; `1.04 / 3.24 / 23.16°` per `1 mm` vibration).
-- **Automated Regression Suite (`matlab/verify_all.m`)**: Headless verification of 16 checks spanning Phases 1–4, CSV schemas, and saved figures (`16 / 16 PASS`).
+
+- A shared operating profile defining the 2.440 GHz telemetry carrier, 1.25–1.45 GHz SAR chirp, 1 ms chirp duration, 500 Hz PRF, 20 m/s platform speed, 80 m aperture, separate telemetry/baseband sampling modes, and explicit design assumptions.
+- Receiver-cascade NF simulation and persistence of Friis and simulated NF results in `rf_system_summary.json`.
+- Profile-driven PLL lock, chirp ramp and phase-noise scripts, with named chirp-error CSV columns and 2,000-pulse slow-time jitter output.
+- Synthetic sampled-baseband coexistence experiment comparing clean, unmitigated blocker, IF-filtered, 50% blanking and 25% blanking conditions.
+- A separate physical SAR second-harmonic frequency/power estimate, explicitly separated from the synthetic in-band BER experiment.
+- Hysteresis-based adaptive UAV link simulation and two-element 2.44 GHz RO4350B patch-array model.
+- Separate assumed L-band SAR transmitter and receiver budgets, including NESZ estimates and an explicit no-SAR-endurance result while SAR PA DC power is unspecified.
+- Range-centred dechirped-beat SAR imaging with commanded-ramp phase-error coupling, slow-time jitter, Hamming/unwindowed IRF metrics, IMU compensation and blind PGA comparison.
+- Assumed Weissberger foliage-loss data, canopy detection comparison, and synthetic canopy/obstacle/clutter image scene.
+- Versioned `rf_to_sar_profile.json` integration export and a MATLAB pipeline runner.
+- Two MATLAB Online live-demo screen recordings: RF mission/link console (36.3 s) and coupled SAR dashboard (42.3 s), stored in `demos/`.
+- Expanded automated numerical and data-contract verification in `matlab/verify_all.m`.
 
 ### Changed
-- **Expanded `data/chirp_phase_error.csv`**: Upgraded from 3 columns to 6 columns (`time_s`, `ideal_freq_Hz`, `actual_freq_Hz`, `freq_err_Hz`, `phase_err_rad`, `usable_flag`), preserving the `2001`-sample (`2 MS/s`, `0–1 ms`) uniform grid.
-- **Upgraded `link_budget.m` & `rf_impairments.m`**: Removed hardcoded Tx powers; both read directly from `data/rf_system_summary.json`.
-- **Upgraded `sar_imaging_live.m` (V2 Pro)**: Expanded to a `2×3` live dashboard reading named CSV columns and `pulse_phase_jitter.csv`, animating progressive aperture growth + 4 live Blind PGA iterations (`PSLR -8.3 → -33.0 dB`, `1.45 m` res, `0.102 rad` err).
-- **Upgraded `demo_showcase.m` (V2 Pro)**: Rebuilt as a dark radar-console live dashboard using persistent graphics handles (zero flicker, smooth `121`-frame pacing) synced to `rf_system_summary.json` and V2 named CSV columns.
-- **Publication-grade visualizations**: Polished `step8_phase_noise_tradeoff.png` (3-panel + refit Hz inset + shaded `±1σ` jitter band), `upgrade2_harmonic_filter.png` (3-panel), `upgrade4_sar_imaging.png` (2×3 with `T1/T2/T3` markers and `PSLR` badges), and `sar_systems_budget.png` (2×2).
+
+- Telemetry carrier and link-budget calculations use 2.440 GHz rather than the old 2.48 GHz reference.
+- Slow-time phase-jitter data now contain 2,000 pulses at 500 Hz, rather than the earlier 128-pulse dataset.
+- The chirp phase-error CSV now uses 2,001 named samples with the commanded-ramp reference and 7-column schema.
+- SAR imaging and obstacle scenes use a shared 1 ms chirp / 500 Hz PRF profile and a 200 ksample/s complex dechirped-beat representation. This is explicitly distinguished from the telemetry ADC and raw RF/IF waveform.
+- Telemetry payload activity (40%) and SAR RF chirp duty (50%) are represented as separate quantities.
+- The README's verification table and performance descriptions now reflect the supplied 33-check run and its actual generated data.
 
 ### Fixed
-- **Range IRF complex-FFT ringing**: Switched `measure_irf` inside `sar_imaging_phase_error.m` to `'pchip'` magnitude interpolation, fixing spurious `-0.3 dB` Range `PSLR` / `0.38 m` readings (now `-41.6 dB` / `1.25 m` Hamming).
-- **Usable-window chirp phase slope leak**: Re-integrated detrended `freq_err_Hz` on `usable_flag == 1` (`0.0013°` RMS) instead of slicing `phase_err_rad` integrated from `t = 0` (`193.7°` linear tilt).
-- **6-column CSV column-index compatibility**: Updated `sar_imaging_phase_error.m`, `sar_imaging_live.m`, and `demo_showcase.m` to read columns by name.
-- **Panel 2 `bar` baseline on log-BER plot (`harmonic_filter_check.m`)**: Set `'BaseValue', -4.5` so bars rise from the floor instead of hanging from `10^0`.
-- **Anonymous-function closure bug (`verify_all.m`)**: Converted `add_chk` to a local function so all 16 checks accumulate cleanly.
 
----
+- Receiver cascade noise simulation stage-added noise accounting; the supplied run measured 4.1008 dB simulated NF against 4.1054 dB Friis NF (0.0046 dB difference).
+- Profile-driven PLL/ramp and telemetry values replaced duplicated hard-coded carrier/timing settings in key dependent scripts.
+- QPSK bits are associated with a common QPSK symbol-centre time when applying pulse-synchronous blanking masks.
+- The blanking experiment applies gating to the waveform and computes BER only on retained bits.
+- Physical H2 reporting now includes offsets from both the telemetry carrier and the telemetry band upper edge.
+- SAR image target masks use matched 2-D range/azimuth coordinate grids to avoid incompatible-array-size errors.
+- IRF measurements use interpolated magnitude responses and record the boundary method. When a first minimum cannot be identified, the Hamming azimuth result uses a documented estimated-boundary fallback instead of silently presenting it as an exact first-null metric.
+- The canopy script filename spelling was standardized to `canopy_penetration_check.m`.
+- MATLAB structure fields in the RF-to-SAR exporter use valid identifier names (`blanking_50pct`, `blanking_25pct`).
+- Verification reporting formats the 0.5 chirp-duty fraction as 50.0%, not 0.5%.
 
-## [1.0.0] — (`main` branch)
-- Initial verified baseline with `P_tx = 16.43 dBm`, `NF = 4.105 dB`, 2-element RO4350B patch array (`9.09 dBi`, `S11 = -20.70 dB`), Simulink `rf_link.slx` (`BER = 8.090e-04`), `100 kHz` PLL chirp ramp, 2nd-harmonic filter check, and 3-target L-band SAR stress test.
+### Supplied run results (27 December 2026)
+
+- Automated verification: **33/33 PASS**.
+- Telemetry PA output: 21.239 dBm OBO and 23.892 dBm DPD; DPD increase: 2.652 dB.
+- Receiver noise figure: 4.1054 dB Friis; 4.1008 dB simulated; 0.0046 dB difference.
+- Telemetry link data rate: 12.0 Mbit/s; raw payload-derived rate: 9.6 Mbit/s.
+- Coexistence BER: clean 1.925e-4; unmitigated synthetic blocker 8.044e-2; IF filtered 1.905e-4; 50% blanked 2.007e-4; 25% blanked 6.929e-2.
+- SAR profile: 1.350 GHz centre, 200 MHz bandwidth, 1 ms chirp, 500 Hz PRF, 2,000 pulses, 0.04 m pulse spacing.
+- SAR NESZ estimates: -59.21 dB at 1 km and -38.23 dB at 5 km using assumed L-band SAR inputs.
+- SAR Hamming resolution metrics: 0.986 m range and 1.889 m azimuth. Hamming azimuth PSLR/ISLR use an estimated boundary fallback.
+- Autofocus PSLR: -3.60 dB uncorrected, -19.11 dB IMU, -27.08 dB PGA; PGA phase residual 1.958 rad and correlation 0.884.
+- Canopy/obstacle scene: assumed 20.12 dB T3 foliage loss and 40 dB T4 shadow; measured image reductions 18.54 dB and 32.78 dB respectively.
+
+### Validation boundary and known limitations
+
+The 33/33 result is a software regression/data-contract result reported by the supplied MATLAB Online run. It is not hardware or flight validation. The SAR transmitter, H2 suppression, isolation and receiver compression limits remain assumptions. The synthetic in-band BER blocker is not the physical 2.50–2.90 GHz H2. The P/L/X detection check excludes clutter and shares an L-band NESZ reference. The obstacle shadow is imposed attenuation. The Hamming azimuth sidelobe metric uses an estimated boundary fallback, and the PGA phase residual remains substantial.
+
+The reviewed release package includes 23 static result PNGs, the live-demo MATLAB scripts, and two MP4 dashboard recordings in `demos/`. A saved MATLAB command-window log was not supplied.
+
+## [1.0.0] — Initial baseline
+
+- Initial RF subsystem baseline with the original telemetry PA/link model, Simulink RF link model, PLL/chirp experiments and preliminary SAR imaging scripts.

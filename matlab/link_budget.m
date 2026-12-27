@@ -1,5 +1,5 @@
 %% Step 1 (V2): SAR Drone Downlink Data Rate & Link Budget (Synced to JSON)
-% Reads 1 W (30 dBm) PA output powers directly from data/rf_system_summary.json.
+% Reads measured/behavioural telemetry PA output powers from rf_system_summary.json. The SAR L-band PA is modelled separately.
 clear; clc;
 rng(42);
 
@@ -8,6 +8,9 @@ base_dir = pwd;
 if strcmp(cur_dir, 'matlab'), base_dir = fileparts(pwd); end
 data_dir  = fullfile(base_dir, 'data');
 json_path = fullfile(data_dir, 'rf_system_summary.json');
+profile_path = fullfile(data_dir, 'rf_operating_profile.json');
+assert(isfile(profile_path), 'Missing data/rf_operating_profile.json.');
+profile = jsondecode(fileread(profile_path));
 
 %% 1. Load Single Source of Truth (Step 3 PA & Step 4 NF if available)
 if isfile(json_path)
@@ -29,35 +32,40 @@ end
 if isfield(summary, 'rx') && isfield(summary.rx, 'NF_friis_dB')
     NF_dB = summary.rx.NF_friis_dB;
 else
-    NF_dB = 4.105; % Step 4 Friis cascade default
+    NF_dB = profile.telemetry.receiver_noise_figure_dB; % explicit telemetry RX profile fallback
 end
 
 %% 2. Radar Data Rate Parameters
-fs_radar_MSps   = 2.0;    % Radar ADC sampling rate (MS/s)
-bits_per_sample = 12;     % ADC resolution (bits)
-duty_cycle      = 0.40;   % Fraction of time chirp is active
+fs_radar_MSps   = profile.telemetry.adc_sample_rate_Sps / 1e6;
+bits_per_sample = profile.telemetry.adc_bits;
+% This is the payload/acquisition activity fraction, NOT the SAR RF chirp duty.
+payload_activity_fraction = profile.telemetry.payload_activity_fraction;
 is_IQ           = false;  % Set true if keeping both I and Q channels
-overhead_frac   = 0.25;   % Framing / FEC / packet overhead (25%)
+overhead_frac   = profile.telemetry.framing_overhead_fraction;
+sar_chirp_duty  = profile.sar.chirp_duration_s * profile.sar.prf_Hz;
 
 iq_mult        = 1 + double(is_IQ);
-raw_rate_Mbps  = fs_radar_MSps * bits_per_sample * duty_cycle * iq_mult;
+raw_rate_Mbps  = fs_radar_MSps * bits_per_sample * payload_activity_fraction * iq_mult;
 link_rate_Mbps = raw_rate_Mbps * (1 + overhead_frac);
 
 fprintf('--- Data Rate ---\n');
+fprintf('Telemetry carrier: %.3f GHz\n', profile.telemetry.carrier_Hz/1e9);
+fprintf('Payload activity fraction: %.1f%% (SAR chirp duty: %.1f%%)\n', ...
+    100*payload_activity_fraction, 100*sar_chirp_duty);
 fprintf('Raw data rate : %.2f Mbit/s\n', raw_rate_Mbps);
 fprintf('Link data rate: %.2f Mbit/s (with %.0f%% overhead)\n\n', ...
     link_rate_Mbps, overhead_frac * 100);
 
 %% 3. RF & Channel Parameters (Conservative G_rx = 8 dBi; Patch Array = 9.09 dBi)
-params.f_MHz      = 2400;         % Carrier frequency (MHz)
+params.f_MHz      = profile.telemetry.carrier_Hz / 1e6; % 2.44 GHz patch-array centre
 params.P_tx_dBm   = P_tx_obo_dBm; % Baseline 5 dB OBO (No DPD)
 params.P_tx_dpd_dBm = P_tx_dpd_dBm;
-params.G_tx_dBi   = 3;            % Drone antenna gain (dBi)
-params.G_rx_dBi   = 8;            % Conservative ground antenna gain (dBi)
+params.G_tx_dBi   = profile.telemetry.tx_antenna_gain_dBi;
+params.G_rx_dBi   = profile.telemetry.rx_antenna_gain_dBi;
 params.NF_dB      = NF_dB;        % Exact Step 4 Friis cascade NF (dB)
 params.margin_dB  = 2;            % Implementation margin (dB)
-params.rolloff    = 0.35;         % RRC roll-off factor
-params.target_BER = 1e-5;         % Target bit error rate
+params.rolloff    = profile.telemetry.rrc_rolloff;
+params.target_BER = profile.telemetry.target_BER;
 
 %% 4. Evaluate QPSK (M=4) & 16-QAM (M=16): No DPD vs. With ILA DPD
 res_qpsk_obo  = compute_budget(link_rate_Mbps, 'psk', 4,  params, P_tx_obo_dBm);
@@ -94,6 +102,10 @@ summary.link_budget = struct( ...
     'G_tx_dBi', params.G_tx_dBi, ...
     'G_rx_dBi', params.G_rx_dBi, ...
     'NF_dB', NF_dB, ...
+    'payload_activity_fraction', payload_activity_fraction, ...
+    'sar_chirp_duty_fraction', sar_chirp_duty, ...
+    'sar_prf_Hz', profile.sar.prf_Hz, ...
+    'sar_chirp_duration_s', profile.sar.chirp_duration_s, ...
     'margin_dB', params.margin_dB, ...
     'P_tx_obo_dBm', P_tx_obo_dBm, ...
     'P_tx_dpd_dBm', P_tx_dpd_dBm, ...

@@ -1,6 +1,6 @@
 %% Upgrade 3: 2.44 GHz 2-Element Microstrip Patch Array (60-mil Rogers RO4350B)
 % Keeps the 60-mil RO4350B substrate frozen (er=3.48, tanD=0.0037, h=1.524 mm, 1 oz Cu)
-% and uses a 2-element linear array (0.5*lambda0 spacing) to boost realised gain
+% and uses a 2-element linear array (0.70*lambda0 spacing) to boost realised gain
 % from ~5.4 dBi to ~8.0-8.5 dBi — directly matching Step 1's 8 dBi ground antenna.
 % Also plots S11 (return loss) and S21 (inter-element mutual coupling).
 clear; clc; close all;
@@ -9,10 +9,14 @@ clear; clc; close all;
 base_dir = pwd;
 if strcmp(cur_dir, 'matlab'), base_dir = fileparts(pwd); end
 res_dir = fullfile(base_dir, 'results');
+data_dir = fullfile(base_dir, 'data');
+profile = jsondecode(fileread(fullfile(data_dir,'rf_operating_profile.json')));
 
 %% 1. Locked 60-mil Rogers RO4350B Single Patch Element
 c = 3e8;
-f_center = 2.44e9;        % Center of 2.40-2.48 GHz ISM band
+f_center = profile.telemetry.carrier_Hz; % Must match the configured telemetry carrier
+assert(abs(f_center-2.44e9)<1e6, ...
+    'The trimmed patch dimensions are validated only near 2.44 GHz; retune before changing the telemetry carrier.');
 lambda0  = c / f_center;  % ~122.95 mm
 h_board  = 1.524e-3;      % Standard 60-mil RO4350B thickness
 er       = 3.48;
@@ -42,14 +46,14 @@ elem = patchMicrostrip( ...
 
 arr = linearArray('Element', elem, 'NumElements', 2, 'ElementSpacing', d_elem);
 
-%% 2. Build 2-Element Linear Array (0.5 * lambda0 spacing, uniform broadside)
+%% 2. Build 2-Element Linear Array (0.70 * lambda0 spacing, uniform broadside)
 d_elem = 0.70 * lambda0;  % ~86.06 mm (higher gain, lower S21 coupling)
 arr = linearArray('Element', elem, 'NumElements', 2, 'ElementSpacing', d_elem);
 
 fprintf('2-Element RO4350B Patch Array:\n');
 fprintf('  Element: L = %.2f mm, W = %.2f mm, h = %.3f mm (60 mil)\n', ...
     elem.Length*1e3, elem.Width*1e3, elem.Height*1e3);
-fprintf('  Spacing: %.2f mm (0.70 lambda0 at 2.44 GHz)\n', d_elem*1e3);
+fprintf('  Spacing: %.2f mm (0.70 lambda0 at %.3f GHz)\n', d_elem*1e3, f_center/1e9);
 
 %% 3. Broadside Directivity vs. Realised Gain (at 2.44 GHz)
 D_arr = pattern(arr, f_center, 0, 90, 'Type', 'directivity');
@@ -75,8 +79,8 @@ s21_dB = 20 * log10(abs(squeeze(S.Parameters(2, 1, :))) + 1e-12);
 [s11_min, min_idx] = min(s11_dB);
 f_res_GHz = freqs(min_idx) / 1e9;
 [~, mid_idx] = min(abs(freqs - f_center));
-fprintf('S11 min = %.2f dB @ %.3f GHz | S21 @ 2.44 GHz = %.2f dB (mutual coupling)\n', ...
-    s11_min, f_res_GHz, s21_dB(mid_idx));
+fprintf('S11 min = %.2f dB @ %.3f GHz | S21 @ %.3f GHz = %.2f dB (mutual coupling)\n', ...
+    s11_min, f_res_GHz, f_center/1e9, s21_dB(mid_idx));
 
 bw_mask = s11_dB <= -10;
 if any(bw_mask)
@@ -86,14 +90,17 @@ if any(bw_mask)
 end
 
 fig2 = figure('Color', 'w', 'Position', [100 100 780 440]);
-xregion(2.40, 2.48, 'FaceColor', [0.85 0.93 1.0], 'FaceAlpha', 0.5, 'DisplayName', '2.40–2.48 GHz ISM Band');
+xregion(profile.telemetry.band_lower_Hz/1e9, profile.telemetry.band_upper_Hz/1e9, ...
+    'FaceColor', [0.85 0.93 1.0], 'FaceAlpha', 0.5, ...
+    'DisplayName', sprintf('%.4f–%.4f GHz ISM Band', ...
+    profile.telemetry.band_lower_Hz/1e9, profile.telemetry.band_upper_Hz/1e9));
 hold on;
 plot(freqs/1e9, s11_dB, 'b-o', 'LineWidth', 1.6, 'MarkerSize', 4, 'DisplayName', 'S_{11} (Return Loss)');
 plot(freqs/1e9, s21_dB, 'm-s', 'LineWidth', 1.5, 'MarkerSize', 4, 'DisplayName', 'S_{21} (Mutual Coupling)');
 yline(-10, 'r--', 'LineWidth', 1.2, 'DisplayName', '-10 dB threshold');
 grid on; xlabel('Frequency (GHz)'); ylabel('Magnitude (dB)');
-title(sprintf('Upgrade 3: 2-Element Array S_{11} (min %.1f dB) & S_{21} (%.1f dB @ 2.44 GHz)', ...
-    s11_min, s21_dB(mid_idx)));
+title(sprintf('Upgrade 3: 2-Element Array S_{11} (min %.1f dB) & S_{21} (%.1f dB @ %.3f GHz)', ...
+    s11_min, s21_dB(mid_idx), f_center/1e9));
 legend('Location', 'southwest');
 ylim([min(-30, min([s11_dB; s21_dB]) - 3), 0]);
 exportgraphics(fig2, fullfile(res_dir, 'upgrade3_patch_s11.png'), 'Resolution', 150);
